@@ -1,0 +1,56 @@
+import hashlib
+import json
+import unittest
+from unittest.mock import patch
+
+from ftp_explorer import update_checker
+
+
+class UpdateCheckerSecurityTests(unittest.TestCase):
+    def test_version_parser_rejects_path_like_tags(self):
+        self.assertEqual(update_checker._version("0.3.0"), (0, 3, 0))
+        self.assertEqual(update_checker._version("../../evil"), (0,))
+
+    @patch("ftp_explorer.update_checker._settings", return_value={})
+    @patch("ftp_explorer.update_checker.urllib.request.urlopen")
+    def test_release_without_sha256_digest_is_not_auto_installed(self, urlopen, _settings):
+        payload = {
+            "tag_name": "v9.9.9",
+            "html_url": "https://github.com/Erdoschn/ftp_explorer/releases/tag/v9.9.9",
+            "assets": [{
+                "name": "FTPExplorer.exe",
+                "browser_download_url": "https://github.com/Erdoschn/ftp_explorer/releases/download/v9.9.9/FTPExplorer.exe",
+                "digest": None,
+            }],
+        }
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(payload).encode()
+        urlopen.return_value = response
+        release = update_checker.check_latest_release()
+        self.assertIsNone(release["asset_url"])
+        self.assertIsNone(release["digest"])
+
+    @patch("ftp_explorer.update_checker.sys")
+    def test_download_rejects_missing_digest_before_network(self, mock_sys):
+        mock_sys.frozen = True
+        with patch("ftp_explorer.update_checker.urllib.request.urlopen") as urlopen:
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                update_checker.download_and_launch({
+                    "version": "0.3.0",
+                    "asset_url": "https://github.com/Erdoschn/ftp_explorer/releases/download/v0.3.0/FTPExplorer.exe",
+                })
+            urlopen.assert_not_called()
+
+    @patch("ftp_explorer.update_checker.sys")
+    def test_download_rejects_unsafe_version(self, mock_sys):
+        mock_sys.frozen = True
+        with self.assertRaisesRegex(ValueError, "version"):
+            update_checker.download_and_launch({
+                "version": "../outside",
+                "asset_url": "https://github.com/Erdoschn/ftp_explorer/releases/download/v0.3.0/FTPExplorer.exe",
+                "digest": "sha256:" + ("0" * 64),
+            })
+
+
+if __name__ == "__main__":
+    unittest.main()
