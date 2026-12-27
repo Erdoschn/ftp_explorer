@@ -117,8 +117,10 @@ jobs:
         run: |
           $listing = & pyi-archive_viewer -l dist/FTPExplorer.exe 2>&1 | Out-String
           Write-Host $listing
-          if ($listing -notmatch "(?i)vcruntime140\.dll") {
-            throw "vcruntime140.dll is missing from the final executable archive."
+          foreach ($required in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+            if ($listing -notmatch [regex]::Escape($required)) {
+              throw "$required is missing from the final executable archive."
+            }
           }
       - name: Self-test final windowed executable runtime
         shell: pwsh
