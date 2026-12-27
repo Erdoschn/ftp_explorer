@@ -25,6 +25,16 @@ class UpdateCheckerSecurityTests(unittest.TestCase):
         self.assertEqual(update_checker._version("0.3.0"), (0, 3, 0))
         self.assertEqual(update_checker._version("../../evil"), (0,))
 
+    @patch("ftp_explorer.update_checker._settings", return_value={"update_snoozed_until": 9999999999})
+    @patch("ftp_explorer.update_checker.urllib.request.urlopen")
+    def test_manual_check_ignores_snooze(self, urlopen, _settings):
+        response = unittest.mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps({"tag_name": "v0.3.0"}).encode()
+        urlopen.return_value = response
+        with patch.object(update_checker, "__version__", "0.2.0"):
+            release = update_checker.check_latest_release(force=True)
+        self.assertEqual(release["version"], "0.3.0")
+
     @patch("ftp_explorer.update_checker._settings", return_value={})
     @patch("ftp_explorer.update_checker.urllib.request.urlopen")
     def test_release_without_sha256_digest_is_not_auto_installed(self, urlopen, _settings):
