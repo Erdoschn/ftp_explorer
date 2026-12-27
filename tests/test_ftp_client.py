@@ -1,5 +1,7 @@
+import os
+import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ftp_explorer.ftp_client import FTPClient, FTPSettings, FTPSUnavailable, parse_ftp_url, parse_list_line
 
@@ -58,3 +60,23 @@ class FTPClientParsingTests(unittest.TestCase):
 
     def test_unknown_list_format_is_ignored(self):
         self.assertIsNone(parse_list_line("server-specific listing row"))
+
+    def test_download_reports_byte_progress(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 10
+        ftp.retrbinary.side_effect = lambda command, callback: (
+            callback(b"1234"), callback(b"567890")
+        )
+        client.ftp = ftp
+        progress = []
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            result = client.download_file(
+                "/", "download.bin", destination,
+                progress_callback=lambda transferred, total: progress.append((transferred, total)),
+            )
+            self.assertEqual(result, destination)
+            with open(destination, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"1234567890")
+        self.assertEqual(progress, [(4, 10), (10, 10), (10, 10)])
