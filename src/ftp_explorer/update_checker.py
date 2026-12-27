@@ -214,8 +214,11 @@ def download_and_launch(release, progress_callback=None):
             if content_length and int(content_length) > MAX_UPDATE_BYTES:
                 raise ValueError("Update exceeds the maximum permitted download size.")
             total = 0
+            expected_bytes = int(content_length) if content_length and content_length.isdigit() else 0
+            if progress_callback:
+                progress_callback(0, expected_bytes)
             while True:
-                chunk = response.read(1024 * 1024)
+                chunk = response.read(256 * 1024)
                 if not chunk:
                     break
                 total += len(chunk)
