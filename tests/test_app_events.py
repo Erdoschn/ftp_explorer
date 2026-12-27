@@ -124,3 +124,27 @@ class ReleaseVersionMetadataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class SolidStatusLampTests(unittest.TestCase):
+    def test_indicator_is_drawn_as_one_solid_circle(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.status_indicator = Mock()
+
+        app._set_indicator("#23865B")
+
+        app.status_indicator.create_oval.assert_called_once_with(
+            1, 1, 13, 13, fill="#23865B", outline="#23865B",
+        )
+
+
+class CompactStatusTextTests(unittest.TestCase):
+    def test_chinese_status_labels_are_at_most_five_characters(self):
+        from ftp_explorer.i18n import TEXT
+
+        for key in (
+            "disconnected", "connected", "working", "connecting_status",
+            "opening_folder", "refreshing_directory", "downloading_file",
+            "operation_failed", "download_paused", "canceling_download",
+        ):
+            value = TEXT[key][1]
+            self.assertLessEqual(len(value), 5, f"{key} is too long: {value}")
