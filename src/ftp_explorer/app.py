@@ -213,6 +213,8 @@ class FTPExplorerApp:
         self.tree.column("type", width=110, minwidth=75, anchor="w", stretch=False)
         self.tree.column("size", width=120, minwidth=85, anchor="e", stretch=False)
         self.tree.column("modified", width=180, minwidth=125, anchor="w", stretch=False)
+        self._restore_column_widths()
+        self.tree.bind("<ButtonRelease-1>", self._save_column_widths, add="+")
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -252,6 +254,28 @@ class FTPExplorerApp:
         self.log_title.config(text=self.tr("connection_log"))
         self._update_sort_headings()
         self._update_status()
+
+    def _restore_column_widths(self):
+        saved = load_preferences().get("column_widths", {})
+        minimums = {"name": 180, "type": 75, "size": 85, "modified": 125}
+        if not isinstance(saved, dict):
+            return
+        for column, minimum in minimums.items():
+            try:
+                width = int(saved.get(column, self.tree.column(column, "width")))
+                self.tree.column(column, width=max(minimum, min(width, 1600)))
+            except (TypeError, ValueError, tk.TclError):
+                continue
+
+    def _save_column_widths(self, event=None):
+        if event is not None and self.tree.identify_region(event.x, event.y) != "separator":
+            return
+        widths = {column: self.tree.column(column, "width")
+                  for column in ("name", "type", "size", "modified")}
+        try:
+            save_preferences({"column_widths": widths})
+        except OSError as exc:
+            self.log(self.tr("error_prefix", exc))
 
     def _update_status(self):
         key = "working" if self.busy else ("connected" if self.connected else "disconnected")
