@@ -14,6 +14,8 @@ from .update_checker import (
     check_latest_release, developer_mode_enabled, download_and_launch,
     save_developer_mode, save_update_snooze,
 )
+from .preferences import passive_mode_enabled, save_passive_mode
+from .presentation.theme_loader import load_theme
 
 
 class FTPExplorerApp:
@@ -28,7 +30,7 @@ class FTPExplorerApp:
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
-        self.passive_var = tk.BooleanVar(value=True)
+        self.passive_var = tk.BooleanVar(value=passive_mode_enabled())
         self.language_var = tk.StringVar(value="English")
         self.entries = []
         self.items = {}
@@ -43,7 +45,7 @@ class FTPExplorerApp:
     def _set_log_visibility(self):
         if self.developer_mode:
             if not self.log_frame.winfo_manager():
-                self.log_frame.pack(fill="both", padx=10, pady=8)
+                self.log_frame.pack(fill="x", pady=(12, 0))
         elif self.log_frame.winfo_manager():
             self.log_frame.pack_forget()
 
@@ -53,121 +55,189 @@ class FTPExplorerApp:
         dialog.transient(self.root)
         dialog.resizable(False, False)
         dialog.grab_set()
-        frame = ttk.Frame(dialog, padding=14)
+        frame = ttk.Frame(dialog, padding=22, style="Card.TFrame")
         frame.pack(fill="both", expand=True)
+
+        ttk.Label(frame, text=self.tr("settings_description"), style="Muted.TLabel",
+                  wraplength=390).pack(anchor="w", pady=(0, 18))
+        ttk.Label(frame, text=self.tr("transfer_mode"), style="Section.TLabel").pack(anchor="w")
+        transfer_var = tk.StringVar(value="passive" if self.passive_var.get() else "active")
+        options = ttk.Frame(frame, style="Card.TFrame")
+        options.pack(fill="x", pady=(5, 2))
+        ttk.Radiobutton(options, text=self.tr("passive_mode"), value="passive",
+                        variable=transfer_var).pack(anchor="w", pady=2)
+        ttk.Radiobutton(options, text=self.tr("active_mode"), value="active",
+                        variable=transfer_var).pack(anchor="w", pady=2)
+        ttk.Label(frame, text=self.tr("passive_hint"), style="Muted.TLabel",
+                  wraplength=390).pack(anchor="w", pady=(2, 18))
+
+        ttk.Label(frame, text=self.tr("advanced_settings"), style="Section.TLabel").pack(anchor="w")
         developer_var = tk.BooleanVar(value=self.developer_mode)
-        ttk.Checkbutton(
-            frame, text=self.tr("developer_mode"), variable=developer_var
-        ).pack(anchor="w", pady=(0, 12))
-        buttons = ttk.Frame(frame)
+        ttk.Checkbutton(frame, text=self.tr("developer_mode"),
+                        variable=developer_var).pack(anchor="w", pady=(5, 2))
+        ttk.Label(frame, text=self.tr("developer_mode_hint"), style="Muted.TLabel",
+                  wraplength=390).pack(anchor="w", pady=(0, 18))
+
+        buttons = ttk.Frame(frame, style="Card.TFrame")
         buttons.pack(fill="x")
 
         def save():
             enabled = developer_var.get()
+            passive = transfer_var.get() == "passive"
             try:
+                save_passive_mode(passive)
                 save_developer_mode(enabled)
             except OSError as exc:
                 messagebox.showerror(self.tr("settings"), str(exc), parent=dialog)
                 return
+            self.passive_var.set(passive)
             self.developer_mode = enabled
             self._set_log_visibility()
             dialog.destroy()
 
-        ttk.Button(buttons, text=self.tr("save"), command=save).pack(side="right")
-        ttk.Button(buttons, text=self.tr("cancel"), command=dialog.destroy).pack(side="right", padx=(0, 6))
+        ttk.Button(buttons, text=self.tr("save"), style="Accent.TButton",
+                   command=save).pack(side="right")
+        ttk.Button(buttons, text=self.tr("cancel"), style="Quiet.TButton",
+                   command=dialog.destroy).pack(side="right", padx=(0, 8))
         dialog.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
 
     def _build_ui(self):
+        self.theme = load_theme(self.root)
         self.root.title(self.tr("app_title"))
-        self.root.geometry("1050x700")
-        self.root.minsize(800, 500)
+        self.root.geometry("1080x720")
+        self.root.minsize(860, 560)
 
-        connection = ttk.LabelFrame(self.root, text=self.tr("connection"))
-        connection.pack(fill="x", padx=10, pady=8)
-        ttk.Label(connection, text=self.tr("ftp_url")).pack(side="left", padx=5)
-        self.url_entry = ttk.Entry(connection)
-        self.url_entry.pack(side="left", fill="x", expand=True, padx=5)
-        self.url_entry.insert(0, "ftp://username:password@ftp.example.com/")
-        self.connect_button = ttk.Button(connection, text=self.tr("connect"), command=self.connect)
-        self.connect_button.pack(side="left", padx=5)
-        self.disconnect_button = ttk.Button(connection, text=self.tr("disconnect"), command=self.disconnect)
-        self.disconnect_button.pack(side="left", padx=5)
+        content = ttk.Frame(self.root, padding=(26, 20, 26, 20))
+        content.pack(fill="both", expand=True)
+        self.content = content
+
+        header = ttk.Frame(content)
+        header.pack(fill="x", pady=(0, 18))
+        brand = ttk.Frame(header)
+        brand.pack(side="left", fill="x", expand=True)
+        self.header_title = ttk.Label(brand, text="FTP Explorer", style="Title.TLabel")
+        self.header_title.pack(anchor="w")
+        self.header_subtitle = ttk.Label(brand, text=self.tr("app_subtitle"),
+                                         style="Subtitle.TLabel")
+        self.header_subtitle.pack(anchor="w", pady=(2, 0))
         self.language_box = ttk.Combobox(
-            connection, textvariable=self.language_var,
+            header, textvariable=self.language_var,
             values=("English", "中文"), state="readonly", width=9,
         )
-        self.language_box.pack(side="right", padx=6)
+        self.language_box.pack(side="right", padx=(8, 0), pady=5)
         self.language_box.bind("<<ComboboxSelected>>", self.change_language)
-        self.settings_button = ttk.Button(connection, text=self.tr("settings"), command=self.open_settings)
-        self.settings_button.pack(side="right", padx=5)
+        self.settings_button = ttk.Button(
+            header, text=self.tr("settings"), style="Quiet.TButton",
+            command=self.open_settings,
+        )
+        self.settings_button.pack(side="right", padx=(0, 4), pady=5)
 
-        toolbar = ttk.Frame(self.root)
-        toolbar.pack(fill="x", padx=10, pady=5)
-        # Compact, familiar glyph controls; keep labels in the language catalog for accessibility/help.
-        self.up_button = ttk.Button(toolbar, text="↑", width=3, command=self.go_up)
-        self.up_button.pack(side="left", padx=2)
-        self.refresh_button = ttk.Button(toolbar, text="↻", width=3, command=self.refresh)
-        self.refresh_button.pack(side="left", padx=2)
-        self.passive_check = ttk.Checkbutton(toolbar, text=self.tr("passive"), variable=self.passive_var)
-        self.passive_check.pack(side="left", padx=15)
-        self.download_button = ttk.Button(toolbar, text="↓", width=3, command=self.download)
-        self.download_button.pack(side="right", padx=2)
-        self.status = ttk.Label(toolbar, text=self.tr("disconnected"))
-        self.status.pack(side="right", padx=5)
+        connection = ttk.Frame(content, style="Card.TFrame", padding=18)
+        connection.pack(fill="x", pady=(0, 14))
+        self.connection_title = ttk.Label(connection, text=self.tr("connection"), style="Section.TLabel")
+        self.connection_title.pack(anchor="w")
+        self.connection_hint_label = ttk.Label(connection, text=self.tr("connection_hint"), style="Muted.TLabel")
+        self.connection_hint_label.pack(anchor="w", pady=(3, 12))
+        self.url_label = ttk.Label(connection, text=self.tr("url_label"), style="Card.TLabel")
+        self.url_label.pack(anchor="w", pady=(0, 5))
+        connect_row = ttk.Frame(connection, style="Card.TFrame")
+        connect_row.pack(fill="x")
+        self.url_entry = ttk.Entry(connect_row)
+        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
+        self.url_entry.insert(0, "ftp://server.example.com")
+        self.connect_button = ttk.Button(connect_row, text=self.tr("connect"),
+                                         style="Accent.TButton", command=self.connect)
+        self.connect_button.pack(side="left")
+        self.disconnect_button = ttk.Button(connect_row, text=self.tr("disconnect"),
+                                             style="Quiet.TButton", command=self.disconnect)
+        self.disconnect_button.pack(side="left", padx=(8, 0))
 
-        self.progress_frame = ttk.Frame(self.root)
-        self.progress_label = ttk.Label(self.progress_frame, text="")
-        self.progress_label.pack(side="left", padx=(0, 8))
+        toolbar = ttk.Frame(content)
+        toolbar.pack(fill="x", pady=(0, 10))
+        self.up_button = ttk.Button(toolbar, text="↑", width=3, style="Quiet.TButton", command=self.go_up)
+        self.up_button.pack(side="left", padx=(0, 5))
+        self.refresh_button = ttk.Button(toolbar, text="↻", width=3, style="Quiet.TButton", command=self.refresh)
+        self.refresh_button.pack(side="left")
+        self.download_button = ttk.Button(toolbar, text=self.tr("download"),
+                                           style="Accent.TButton", command=self.download)
+        self.download_button.pack(side="right")
+        self.status = ttk.Label(toolbar, text=self.tr("disconnected"), style="Status.TLabel")
+        self.status.pack(side="right", padx=(0, 14))
+
+        self.progress_frame = ttk.Frame(content, style="Card.TFrame", padding=10)
+        self.progress_label = ttk.Label(self.progress_frame, text="", style="Muted.TLabel")
+        self.progress_label.pack(side="left", padx=(0, 10))
         self.download_progress = ttk.Progressbar(self.progress_frame, mode="determinate", maximum=100)
         self.download_progress.pack(side="left", fill="x", expand=True)
-        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4))
+        self.progress_frame.pack(fill="x", pady=(0, 10))
         self.progress_frame.pack_forget()
 
-        path_frame = ttk.Frame(self.root)
-        path_frame.pack(fill="x", padx=10, pady=5)
-        self.path_title = ttk.Label(path_frame, text=self.tr("remote_path"))
+        path_card = ttk.Frame(content, style="Card.TFrame", padding=(14, 10))
+        path_card.pack(fill="x", pady=(0, 10))
+        self.path_title = ttk.Label(path_card, text=self.tr("remote_path"), style="Muted.TLabel")
         self.path_title.pack(side="left")
-        self.path_label = ttk.Label(path_frame, text="/", foreground="blue")
-        self.path_label.pack(side="left", padx=5)
+        self.path_label = ttk.Label(path_card, text="/", style="Path.TLabel")
+        self.path_label.pack(side="left", padx=(10, 0))
 
-        self.file_frame = ttk.LabelFrame(self.root, text=self.tr("remote_files"))
-        self.file_frame.pack(fill="both", expand=True, padx=10, pady=5)
+        self.file_frame = ttk.Frame(content, style="Card.TFrame", padding=(14, 12))
+        self.file_frame.pack(fill="both", expand=True)
+        files_header = ttk.Frame(self.file_frame, style="Card.TFrame")
+        files_header.pack(fill="x", pady=(0, 8))
+        self.files_title = ttk.Label(files_header, text=self.tr("remote_files"), style="Section.TLabel")
+        self.files_title.pack(side="left")
+        self.files_hint_label = ttk.Label(files_header, text=self.tr("files_hint"), style="Muted.TLabel")
+        self.files_hint_label.pack(side="right")
+
+        table = ttk.Frame(self.file_frame, style="Card.TFrame")
+        table.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(
-            self.file_frame, columns=("name", "type", "size", "modified"),
+            table, columns=("name", "type", "size", "modified"),
             show="headings", selectmode="browse",
         )
         for col in ("name", "type", "size"):
             self.tree.heading(col, text=self.tr(col))
         self.tree.heading("modified", text=self.tr("modified"), command=self.sort_by_modified)
-        self.tree.column("name", width=450)
-        self.tree.column("type", width=100)
-        self.tree.column("size", width=120)
-        self.tree.column("modified", width=180)
-        scrollbar = ttk.Scrollbar(self.file_frame, orient="vertical", command=self.tree.yview)
+        self.tree.column("name", width=500, minwidth=220, anchor="w", stretch=True)
+        self.tree.column("type", width=110, minwidth=90, anchor="w", stretch=False)
+        self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
+        self.tree.column("modified", width=180, minwidth=150, anchor="w", stretch=False)
+        scrollbar = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+        self.theme.configure_tree(self.tree)
         self.tree.bind("<Double-1>", self.open_selected)
 
-        self.log_frame = ttk.LabelFrame(self.root, text=self.tr("connection_log"))
-        self.log_text = tk.Text(self.log_frame, height=8, state="disabled")
-        self.log_text.pack(fill="both", expand=True, padx=5, pady=5)
+        self.log_frame = ttk.Frame(content, style="Card.TFrame", padding=10)
+        self.log_title = ttk.Label(self.log_frame, text=self.tr("connection_log"), style="Section.TLabel")
+        self.log_title.pack(anchor="w")
+        self.log_text = tk.Text(
+            self.log_frame, height=7, state="disabled", relief="flat",
+            borderwidth=0, padx=8, pady=8, wrap="word",
+            background=self.theme.palette["surface"],
+            foreground=self.theme.palette["text"],
+        )
+        self.log_text.pack(fill="both", expand=True, pady=(6, 0))
         self._set_log_visibility()
 
     def change_language(self, event=None):
         self.language = "zh" if self.language_var.get() == "中文" else "en"
         self.root.title(self.tr("app_title"))
-        for widget, key in (
-            (self.connect_button, "connect"), (self.disconnect_button, "disconnect"),
-            (self.passive_check, "passive"), (self.settings_button, "settings"),
-            (self.path_title, "remote_path"),
-        ):
-            widget.config(text=self.tr(key))
-        self.file_frame.config(text=self.tr("remote_files"))
-        self.log_frame.config(text=self.tr("connection_log"))
+        self.header_subtitle.config(text=self.tr("app_subtitle"))
+        self.settings_button.config(text=self.tr("settings"))
+        self.connection_title.config(text=self.tr("connection"))
+        self.connection_hint_label.config(text=self.tr("connection_hint"))
+        self.url_label.config(text=self.tr("url_label"))
+        self.connect_button.config(text=self.tr("connect"))
+        self.disconnect_button.config(text=self.tr("disconnect"))
+        self.download_button.config(text=self.tr("download"))
+        self.path_title.config(text=self.tr("remote_path"))
+        self.files_title.config(text=self.tr("remote_files"))
+        self.files_hint_label.config(text=self.tr("files_hint"))
+        self.log_title.config(text=self.tr("connection_log"))
         for col in ("name", "type", "size"):
             self.tree.heading(col, text=self.tr(col))
         self._update_modified_heading()
@@ -428,7 +498,7 @@ class FTPExplorerApp:
         for index, item in enumerate(entries):
             iid = str(index)
             self.items[iid] = item
-            self.tree.insert("", "end", iid=iid, values=(
+            self.tree.insert("", "end", iid=iid, tags=("odd" if index % 2 else "even",), values=(
                 item.get("name", ""), item.get("type", ""),
                 item.get("size", ""), item.get("modified", ""),
             ))
