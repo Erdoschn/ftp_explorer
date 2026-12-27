@@ -17,6 +17,8 @@ class FTPSUnavailable(RuntimeError):
 
 @dataclass(frozen=True)
 class FTPSettings:
+    """Immutable connection parameters; password is excluded from repr output."""
+
     host: str
     port: int
     username: str = "anonymous"
@@ -25,6 +27,7 @@ class FTPSettings:
 
 
 def parse_ftp_url(raw_url: str) -> FTPSettings:
+    """Parse an FTP(S) URL and reject control characters before issuing commands."""
     parsed = urlsplit(raw_url.strip())
     if parsed.scheme.lower() not in ("ftp", "ftps"):
         raise ValueError("URL must start with ftp:// or ftps://")
@@ -91,6 +94,8 @@ def parse_list_line(line: str) -> dict | None:
 
 
 class FTPClient:
+    """Manage one FTP or explicit-FTPS session and its remote file operations."""
+
     def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20, secure: bool = True):
         self.settings = settings
         self.passive = passive
@@ -99,6 +104,7 @@ class FTPClient:
         self.ftp: ftplib.FTP | ftplib.FTP_TLS | None = None
 
     def connect(self) -> None:
+        """Establish and authenticate the control connection, protecting FTPS data."""
         if self.secure:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
@@ -123,6 +129,7 @@ class FTPClient:
         self.ftp = ftp
 
     def close(self) -> None:
+        """Close the active session, tolerating servers that reject QUIT."""
         if self.ftp is None:
             return
         try:
@@ -150,6 +157,7 @@ class FTPClient:
             raise ValueError(f"{label} contains unsupported control characters")
 
     def list_directory(self, path: str) -> list[dict]:
+        """Change to path and return normalized MLSD or supported LIST entries."""
         ftp = self._require_connection()
         self._validate_command_argument(path, "Remote path")
         ftp.cwd(path)
@@ -179,6 +187,10 @@ class FTPClient:
         return [entry for line in lines if (entry := parse_list_line(line)) is not None]
 
     def download_file(self, remote_directory: str, filename: str, destination: str, progress_callback=None, total_size_hint=None) -> str:
+        """Download atomically; leave the destination untouched if transfer fails.
+
+        progress_callback, when supplied, receives (transferred_bytes, total_bytes).
+        """
         ftp = self._require_connection()
         if any(char in filename for char in ("\\r", "\\n", "\\x00")):
             raise ValueError("Remote filename contains unsupported control characters")
