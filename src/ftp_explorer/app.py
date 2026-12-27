@@ -12,7 +12,7 @@ from .i18n import translate
 from .sorting import sort_entries_by
 from .update_checker import check_latest_release, download_and_launch, save_update_snooze
 from .preferences import (
-    developer_mode_enabled, passive_mode_enabled, save_preferences,
+    developer_mode_enabled, passive_mode_enabled, load_preferences, save_preferences,
 )
 from .presentation.theme_loader import load_theme
 
@@ -20,7 +20,9 @@ from .presentation.theme_loader import load_theme
 class FTPExplorerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.language = "en"
+        self.language = load_preferences().get("language", "en")
+        if self.language not in {"en", "zh"}:
+            self.language = "en"
         self.events = queue.Queue()
         self.settings = None
         self.current_path = "/"
@@ -30,7 +32,7 @@ class FTPExplorerApp:
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
         self.passive_var = tk.BooleanVar(value=passive_mode_enabled())
-        self.language_var = tk.StringVar(value="English")
+        self.language_var = tk.StringVar(value="中文" if self.language == "zh" else "English")
         self.entries = []
         self.items = {}
         self.sort_column = None
@@ -60,6 +62,16 @@ class FTPExplorerApp:
 
         ttk.Label(frame_content, text=self.tr("settings_description"), style="Muted.TLabel",
                   wraplength=390).pack(anchor="w", pady=(0, 18))
+
+        ttk.Label(frame_content, text=self.tr("language"), style="Section.TLabel").pack(anchor="w")
+        language_var = tk.StringVar(value="中文" if self.language == "zh" else "English")
+        language_box = ttk.Combobox(
+            frame_content, textvariable=language_var,
+            values=("English", "中文"), state="readonly", width=18,
+            style="Minimal.TCombobox",
+        )
+        language_box.pack(anchor="w", fill="x", pady=(5, 16))
+
         ttk.Label(frame_content, text=self.tr("transfer_mode"), style="Section.TLabel").pack(anchor="w")
         transfer_var = tk.StringVar(value="passive" if self.passive_var.get() else "active")
         options = ttk.Frame(frame_content, style="Card.TFrame")
@@ -85,14 +97,19 @@ class FTPExplorerApp:
             enabled = developer_var.get()
             passive = transfer_var.get() == "passive"
             try:
-                save_preferences({"passive_mode": passive, "developer_mode": enabled})
+                save_preferences({"passive_mode": passive, "developer_mode": enabled, "language": "zh" if language_var.get() == "中文" else "en"})
             except OSError as exc:
                 messagebox.showerror(self.tr("settings"), str(exc), parent=dialog)
                 return
             self.passive_var.set(passive)
             self.developer_mode = enabled
             self._set_log_visibility()
+            next_language = "zh" if language_var.get() == "中文" else "en"
             dialog.destroy()
+            if next_language != self.language:
+                self.language = next_language
+                self.language_var.set("中文" if next_language == "zh" else "English")
+                self._refresh_language()
 
         ttk.Button(buttons, text=self.tr("save"), style="Accent.TButton",
                    command=save).pack(side="right")
@@ -122,12 +139,6 @@ class FTPExplorerApp:
         self.header_subtitle = ttk.Label(brand, text=self.tr("app_subtitle"),
                                          style="Subtitle.TLabel")
         self.header_subtitle.pack(anchor="w", pady=(2, 0))
-        self.language_box = ttk.Combobox(
-            header, textvariable=self.language_var,
-            values=("English", "中文"), state="readonly", width=9,
-        )
-        self.language_box.pack(side="right", padx=(8, 0), pady=5)
-        self.language_box.bind("<<ComboboxSelected>>", self.change_language)
         self.settings_button = ttk.Button(
             header, text=self.tr("settings"), style="Quiet.TButton",
             command=self.open_settings,
@@ -197,10 +208,11 @@ class FTPExplorerApp:
         )
         for col in ("name", "type", "size", "modified"):
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
-        self.tree.column("name", width=500, minwidth=220, anchor="w", stretch=True)
-        self.tree.column("type", width=110, minwidth=90, anchor="w", stretch=False)
-        self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
-        self.tree.column("modified", width=180, minwidth=150, anchor="w", stretch=False)
+        # All four heading separators are draggable; minimums preserve readability.
+        self.tree.column("name", width=500, minwidth=180, anchor="w", stretch=True)
+        self.tree.column("type", width=110, minwidth=75, anchor="w", stretch=False)
+        self.tree.column("size", width=120, minwidth=85, anchor="e", stretch=False)
+        self.tree.column("modified", width=180, minwidth=125, anchor="w", stretch=False)
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
@@ -221,7 +233,10 @@ class FTPExplorerApp:
         self._set_log_visibility()
 
     def change_language(self, event=None):
-        self.language = "zh" if self.language_var.get() == "中文" else "en"
+        # Compatibility hook; language is now changed from Settings.
+        self._refresh_language()
+
+    def _refresh_language(self):
         self.root.title(self.tr("app_title"))
         self.header_subtitle.config(text=self.tr("app_subtitle"))
         self.settings_button.config(text=self.tr("settings"))
@@ -269,6 +284,17 @@ class FTPExplorerApp:
     def _hide_download_progress(self):
         self.download_progress.stop()
         self.progress_frame.pack_forget()
+
+    @staticmethod
+    def _format_file_size(value):
+        from .sorting import parse_size
+
+        if value is None or str(value).strip() == "":
+            return ""
+        byte_count = parse_size(value)
+        if byte_count is None:
+            return str(value)
+        return FTPExplorerApp._format_bytes(byte_count)
 
     @staticmethod
     def _format_bytes(value):
@@ -498,7 +524,7 @@ class FTPExplorerApp:
             self.items[iid] = item
             self.tree.insert("", "end", iid=iid, tags=("odd" if index % 2 else "even",), values=(
                 item.get("name", ""), item.get("type", ""),
-                item.get("size", ""), item.get("modified", ""),
+                self._format_file_size(item.get("size", "")), item.get("modified", ""),
             ))
         self.path_label.config(text=self.current_path)
 
