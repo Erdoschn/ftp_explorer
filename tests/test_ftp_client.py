@@ -1,6 +1,6 @@
 import unittest
 
-from ftp_explorer.ftp_client import parse_ftp_url, parse_list_line
+from ftp_explorer.ftp_client import FTPClient, FTPSettings, FTPSUnavailable, parse_ftp_url, parse_list_line
 
 
 class FTPClientParsingTests(unittest.TestCase):
@@ -11,6 +11,30 @@ class FTPClientParsingTests(unittest.TestCase):
         self.assertEqual(settings.username, "alice")
         self.assertEqual(settings.password, "p@ss")
         self.assertEqual(settings.initial_path, "/folder")
+
+    def test_accept_ftps_scheme(self):
+        self.assertEqual(parse_ftp_url("ftps://example.com").host, "example.com")
+
+    @patch("ftp_explorer.ftp_client.ftplib.FTP_TLS")
+    def test_auth_tls_unsupported_raises_downgrade_signal(self, ftp_tls):
+        import ftplib
+        instance = ftp_tls.return_value
+        instance.connect.return_value = "220 ready"
+        instance.auth.side_effect = ftplib.error_perm("500 AUTH TLS unsupported")
+        client = FTPClient(FTPSettings("example.com", 21), secure=True)
+        with self.assertRaises(FTPSUnavailable):
+            client.connect()
+        instance.login.assert_not_called()
+
+    @patch("ftp_explorer.ftp_client.ftplib.FTP_TLS")
+    def test_certificate_error_does_not_trigger_downgrade(self, ftp_tls):
+        import ssl
+        instance = ftp_tls.return_value
+        instance.connect.return_value = "220 ready"
+        instance.auth.side_effect = ssl.SSLCertVerificationError("bad certificate")
+        client = FTPClient(FTPSettings("example.com", 21), secure=True)
+        with self.assertRaises(ssl.SSLCertVerificationError):
+            client.connect()
 
     def test_reject_non_ftp_scheme(self):
         with self.assertRaises(ValueError):
