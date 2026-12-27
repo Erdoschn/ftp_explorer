@@ -113,10 +113,10 @@ class FTPExplorerApp:
         self.refresh_button.pack(side="left", padx=2)
         self.passive_check = ttk.Checkbutton(toolbar, text=self.tr("passive"), variable=self.passive_var)
         self.passive_check.pack(side="left", padx=15)
-        self.status = ttk.Label(toolbar, text=self.tr("disconnected"))
-        self.status.pack(side="right", padx=5)
         self.download_button = ttk.Button(toolbar, text="↓", width=3, command=self.download)
         self.download_button.pack(side="right", padx=2)
+        self.status = ttk.Label(toolbar, text=self.tr("disconnected"))
+        self.status.pack(side="right", padx=5)
 
         self.progress_frame = ttk.Frame(self.root)
         self.progress_label = ttk.Label(self.progress_frame, text="")
@@ -196,8 +196,9 @@ class FTPExplorerApp:
                 text=self.tr("download_progress", self._format_bytes(transferred), self._format_bytes(total), percent)
             )
         else:
-            self.download_progress.configure(mode="indeterminate")
-            self.download_progress.start(12)
+            if self.download_progress.cget("mode") != "indeterminate":
+                self.download_progress.configure(mode="indeterminate")
+                self.download_progress.start(12)
             self.progress_label.config(text=self.tr("download_transferred", self._format_bytes(transferred)))
 
     def _hide_download_progress(self):
