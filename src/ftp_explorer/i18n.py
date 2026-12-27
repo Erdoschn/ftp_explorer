@@ -1,4 +1,4 @@
-"""Small translation catalog for the desktop UI."""
+"""English and Simplified Chinese strings for the desktop UI."""
 
 TEXT = {
     "app_title": ("FTP Explorer", "FTP æ–‡ä»¶æµè§ˆå™¨"),
@@ -22,8 +22,6 @@ TEXT = {
     "modified": ("Modified", "ä¿®æ”¹æ—¶é—´"),
     "connection_log": ("Connection Log", "è¿žæŽ¥æ—¥å¿—"),
     "invalid_url": ("Invalid FTP URL", "FTP åœ°å€æ— æ•ˆ"),
-    "url_scheme": ("URL must start with ftp://", "åœ°å€å¿…é¡»ä»¥ ftp:// å¼€å¤´"),
-    "missing_host": ("Missing FTP hostname", "ç¼ºå°‘ FTP ä¸»æœºå"),
     "login_success": ("Login successful.", "ç™»å½•æˆåŠŸã€‚"),
     "current_directory": ("Current directory: {}", "å½“å‰ç›®å½•ï¼š{}"),
     "connecting": ("Connecting to {}:{} ...", "æ­£åœ¨è¿žæŽ¥ {}:{} ..."),
@@ -37,10 +35,12 @@ TEXT = {
     "downloaded": ("Downloaded: {}", "ä¸‹è½½å®Œæˆï¼š{}"),
     "invalid_filename": ("The remote filename contains unsupported control characters.", "è¿œç¨‹æ–‡ä»¶ååŒ…å«ä¸æ”¯æŒçš„æŽ§åˆ¶å­—ç¬¦ã€‚"),
     "wait_before_disconnect": ("Wait for the current operation to finish before disconnecting.", "è¯·ç­‰å¾…å½“å‰æ“ä½œå®ŒæˆåŽå†æ–­å¼€è¿žæŽ¥ã€‚"),
-    "disconnected_log": ("Disconnected.", "å·²æ–­å¼:/ç¹£©xà ˆŠKˆ™\œ›Ü—Ü™Yš^Žˆ
-‘T”“ÔŽˆßH‹ºe&z+ëûï&žßHŠKˆš[\™˜XÙWÙ\œ›ÜˆŽˆ
-‘T”“Ôˆ\][™ÈH[\™˜XÙNˆßH‹¹åc:gh¹¦í9¥¬:e&z+ëûï&žßHŠKŸB‚‚™Yˆ˜[œÛ]JÙ^NˆÝ‹[™ÝXYÙNˆÝ‹
-˜\™ÜÎˆØš™XÝ
-HOˆÝŽ‚ˆ˜[YHHVÚÙ^WVÌHYˆ[™ÝXYÙHOHžšˆ[ÙHBˆ™]\›ˆ˜[YK™›Ü›X]
+    "disconnected_log": ("Disconnected.", "å·²æ–­å¼€è¿žæŽ¥ã€‚"),
+    "error_prefix": ("ERROR: {}", "é”™è¯¯ï¼š{}"),
+    "interface_error": ("ERROR updating the interface: {}", "ç•Œé¢æ›´æ–°é”™è¯¯ï¼š{}"),
+}
 
-˜\™ÜÊHYˆ\™ÜÈ[ÙH˜[YB
+
+def translate(key: str, language: str, *args: object) -> str:
+    value = TEXT[key][1 if language == "zh" else 0]
+    return value.format(*args) if args else value
