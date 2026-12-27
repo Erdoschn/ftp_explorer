@@ -1,0 +1,183 @@
+"""FTP protocol operations. This module intentionally contains no Tkinter code."""
+
+from __future__ import annotations
+
+import ftplib
+import os
+import re
+import tempfile
+from dataclasses import dataclass, field
+from urllib.parse import unquote, urlsplit
+
+
+@dataclass(frozen=True)
+class FTPSettings:
+    host: str
+    port: int
+    username: str = "anonymous"
+    password: str = field(default="", repr=False)
+    initial_path: str = "/"
+
+
+def parse_ftp_url(raw_url: str) -> FTPSettings:
+    parsed = urlsplit(raw_url.strip())
+    if parsed.scheme.lower() != "ftp":
+        raise ValueError("URL must start with ftp://")
+    if not parsed.hostname:
+        raise ValueError("Missing FTP hostname")
+    try:
+        port = parsed.port or 21
+    except ValueError as exc:
+        raise ValueError("Invalid FTP port") from exc
+    path = unquote(parsed.path or "/")
+    if not path.startswith("/"):
+        path = "/" + path
+    username = unquote(parsed.username or "anonymous")
+    password = unquote(parsed.password or "")
+    for label, value in (("username", username), ("password", password), ("path", path)):
+        if any(char in value for char in ("\r", "\n", "\x00")):
+            raise ValueError(f"FTP {label} contains unsupported control characters")
+    return FTPSettings(
+        host=parsed.hostname,
+        port=port,
+        username=username,
+        password=password,
+        initial_path=path,
+    )
+
+
+def parse_list_line(line: str) -> dict | None:
+    """Parse common Unix and Windows FTP LIST rows; return None if unknown."""
+    # Unix: permissions links owner group size month day year-or-time name
+    unix = re.match(
+        r"^([bcdlps-][rwxStTs-]{9})\s+\d+\s+\S+\s+\S+\s+(\d+)\s+"
+        r"([A-Za-z]{3}\s+\d{1,2}\s+(?:\d{4}|\d{1,2}:\d{2}))\s+(.+)$",
+        line,
+    )
+    if unix:
+        permissions, size, modified, name = unix.groups()
+        if name in (".", ".."):
+            return None
+        if permissions.startswith("l") and " -> " in name:
+            name = name.split(" -> ", 1)[0]
+        return {
+            "name": name,
+            "type": "Folder" if permissions.startswith("d") else "File",
+            "size": "" if permissions.startswith("d") else size,
+            "modified": modified,
+        }
+
+    # Windows IIS-style: 01-23-24  03:45PM <DIR> folder OR ... 1234 file
+    windows = re.match(
+        r"^(\d{2}-\d{2}-\d{2,4})\s+(\d{1,2}:\d{2}[AP]M)\s+(<DIR>|\d+)\s+(.+)$",
+        line,
+        re.IGNORECASE,
+    )
+    if windows:
+        date, time, size_or_dir, name = windows.groups()
+        is_dir = size_or_dir.upper() == "<DIR>"
+        return {
+            "name": name,
+            "type": "Folder" if is_dir else "File",
+            "size": "" if is_dir else size_or_dir,
+            "modified": f"{date} {time}",
+        }
+    return None
+
+
+class FTPClient:
+    def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20):
+        self.settings = settings
+        self.passive = passive
+        self.timeout = timeout
+        self.ftp: ftplib.FTP | None = None
+
+    def connect(self) -> None:
+        ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
+        try:
+            ftp.connect(self.settings.host, self.settings.port)
+            ftp.login(self.settings.username, self.settings.password)
+            ftp.set_pasv(self.passive)
+        except Exception:
+            ftp.close()
+            raise
+        self.ftp = ftp
+
+    def close(self) -> None:
+        if self.ftp is None:
+            return
+        try:
+            self.ftp.quit()
+        except Exception:
+            self.ftp.close()
+        finally:
+            self.ftp = None
+
+    def __enter__(self) -> "FTPClient":
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type, exc, traceback) -> None:
+        self.close()
+
+    def _require_connection(self) -> ftplib.FTP:
+        if self.ftp is None:
+            raise RuntimeError("FTP client is not connected")
+        return self.ftp
+
+    @staticmethod
+    def _validate_command_argument(value: str, label: str) -> None:
+        if any(char in value for char in ("\r", "\n", "\x00")):
+            raise ValueError(f"{label} contains unsupported control characters")
+
+    def list_directory(self, path: str) -> list[dict]:
+        ftp = self._require_connection()
+        self._validate_command_argument(path, "Remote path")
+        ftp.cwd(path)
+        try:
+            entries = []
+            for name, facts in ftp.mlsd():
+                if name in (".", ".."):
+                    continue
+                kind = facts.get("type", "unknown")
+                entries.append({
+                    "name": name,
+                    "type": "Folder" if kind == "dir" else "File" if kind == "file" else kind,
+                    "size": facts.get("size", ""),
+                    "modified": facts.get("modify", ""),
+                })
+            return entries
+        except ftplib.all_errors as mlsd_error:
+            mlsd_error_text = str(mlsd_error)
+
+        lines: list[str] = []
+        try:
+            ftp.retrlines("LIST", lines.append)
+        except ftplib.all_errors as list_error:
+            raise RuntimeError(
+                f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"
+            ) from list_error
+        return [entry for line in lines if (entry := parse_list_line(line)) is not None]
+
+    def download_file(self, remote_directory: str, filename: str, destination: str) -> str:
+        ftp = self._require_connection()
+        if any(char in filename for char in ("\r", "\n", "\x00")):
+            raise ValueError("Remote filename contains unsupported control characters")
+        self._validate_command_argument(remote_directory, "Remote path")
+        ftp.cwd(remote_directory)
+        destination = os.path.abspath(destination)
+        directory = os.path.dirname(destination) or os.curdir
+        prefix = f".{os.path.basename(destination)}."
+        fd, temporary_path = tempfile.mkstemp(prefix=prefix, suffix=".part", dir=directory)
+        os.close(fd)
+        try:
+            with open(temporary_path, "wb") as output:
+                ftp.retrbinary("RETR " + filename, output.write)
+            os.replace(temporary_path, destination)
+            return destination
+        except Exception:
+            try:
+                os.remove(temporary_path)
+            except OSError:
+                pass
+            raise

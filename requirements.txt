@@ -1,0 +1,2 @@
+# Runtime uses only the Python standard library.
+# PyInstaller is installed by the Windows release workflow for packaging.
