@@ -1,5 +1,5 @@
 # FTP Explorer
-A lightweight desktop FTP browser built with Python and Tkinter. The interface uses a clean, customer-oriented layout and supports English and Simplified Chinese, FTPS-first connections, update notifications, remote directory navigation, Modified-column sorting, and file downloads.
+A lightweight desktop FTP browser built with Python and Tkinter. The interface uses a clean, customer-oriented layout and supports English and Simplified Chinese, FTPS-first connections, update notifications, remote directory navigation, sorting on every file-list column, and file downloads.
 
 ## Features
 - Explicit FTPS (AUTH TLS + protected data channel) is attempted first. Plain FTP fallback is offered only when the server explicitly rejects AUTH TLS; certificate, TLS negotiation, network, and login failures never trigger downgrade. Fallback requires user confirmation and warns that credentials and data will be unencrypted.
@@ -7,7 +7,7 @@ A lightweight desktop FTP browser built with Python and Tkinter. The interface u
 - Passive / Active data connection mode in Settings (Passive is the default and recommended for most networks)
 - MLSD directory listing with a traditional `LIST` fallback
 - Double-click folders to navigate; use **Up** to go to the parent directory
-- Click **Modified** to alternate between newest-first and oldest-first
+- Click any file-list column heading to alternate between ascending and descending order (A–Z / Z–A, small–large / large–small, oldest–newest / newest–oldest); unavailable values stay at the end
 - Download selected files with live byte and percentage progress (when the server reports file size)
 - Compact navigation toolbar with download action separated on the right
 - Developer mode in Settings; connection logs are collapsed by default and shown only when developer mode is enabled
@@ -52,7 +52,7 @@ src/ftp_explorer/
   ftp_client.py      FTP protocol, URL parsing, listing and download operations
   preferences.py     Local preferences, independent of Tkinter and FTP
   i18n.py            English / Chinese translations
-  sorting.py         Modified timestamp parsing and sorting
+  sorting.py         File-list sorting by name, type, size, and modified time
   update_checker.py  GitHub Releases update checks and portable EXE updates
   presentation/
     theme_loader.py  Theme-pack discovery and registration
