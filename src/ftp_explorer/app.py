@@ -333,8 +333,11 @@ class FTPExplorerApp:
         if not self.busy and not self.status_error and self.connected and not self.secure:
             # Keep the connection state green while highlighting the security risk.
             self.status.config(foreground=color, text=self.tr("connected_plain_lead"))
-            self.status_warning.config(foreground=self.theme.palette["warning"], text=self.tr("unencrypted"))
-            self.status_suffix.config(foreground=color, text=self.tr("connected_plain_tail"))
+            # The entire parenthetical security warning is amber, including brackets.
+            self.status_warning.config(
+                foreground=self.theme.palette["warning"], text=self.tr("unencrypted"),
+            )
+            self.status_suffix.config(text="")
         else:
             self.status.config(foreground=color, text=self.tr(key))
             self.status_warning.config(text="")
