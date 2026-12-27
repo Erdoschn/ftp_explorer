@@ -2,6 +2,17 @@
 
 TEXT = {
     "app_title": ("FTP Explorer", "FTP 文件浏览器"),
+    "app_subtitle": ("A simple way to browse and download files", "轻松浏览和下载远程文件"),
+    "connection_hint": ("Enter your FTP server address to get started.", "输入 FTP 服务器地址以开始连接。"),
+    "url_label": ("Server address", "服务器地址"),
+    "files_hint": ("Double-click a folder to open it", "双击文件夹即可打开"),
+    "settings_description": ("Choose how FTP data connections are established. These settings are saved on this computer.", "选择 FTP 数据连接方式。设置仅保存在此电脑上。"),
+    "transfer_mode": ("Transfer connection mode", "数据连接模式"),
+    "passive_mode": ("Passive (recommended)", "被动模式（推荐）"),
+    "active_mode": ("Active", "主动模式"),
+    "passive_hint": ("Recommended for most networks. Your computer initiates the data connection.", "适用于大多数网络。由本机主动建立数据连接。"),
+    "advanced_settings": ("Advanced", "高级设置"),
+    "developer_mode_hint": ("Shows connection diagnostics for troubleshooting.", "显示连接诊断日志，供排查问题使用。"),
     "connection": ("FTP Connection", "FTP 连接"),
     "ftp_url": ("FTP URL:", "FTP 地址："),
     "connect": ("Connect", "连接"),
