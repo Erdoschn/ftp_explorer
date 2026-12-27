@@ -60,3 +60,7 @@ class ReleaseVersionMetadataTests(unittest.TestCase):
 
         self.assertEqual(runtime_version, metadata_version)
         self.assertEqual(runtime_version, installer_version)
+
+
+if __name__ == "__main__":
+    unittest.main()
