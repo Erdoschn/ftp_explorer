@@ -119,9 +119,16 @@ class ThemePack:
         for y in range(1, 15):
             for x in range(1, 15):
                 # Rounded-square mask: a 3 px corner radius, never a circular control.
-                dx = max(2 - x, 0, x - 13)
-                dy = max(2 - y, 0, y - 13)
-                if dx * dx + dy * dy <= 4:
+                outside = False
+                if x < 4 and y < 4:
+                    outside = (x - 4) ** 2 + (y - 4) ** 2 > 9
+                elif x > 11 and y < 4:
+                    outside = (x - 11) ** 2 + (y - 4) ** 2 > 9
+                elif x < 4 and y > 11:
+                    outside = (x - 4) ** 2 + (y - 11) ** 2 > 9
+                elif x > 11 and y > 11:
+                    outside = (x - 11) ** 2 + (y - 11) ** 2 > 9
+                if outside:
                     image.put(self.palette["surface"], (x, y))
                 elif x in (1, 14) or y in (1, 14):
                     image.put(outline, (x, y))
