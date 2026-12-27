@@ -10,7 +10,10 @@ from tkinter import filedialog, messagebox, ttk
 from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
 from .sorting import sort_entries
-from .update_checker import check_latest_release, download_and_launch, save_update_snooze
+from .update_checker import (
+    check_latest_release, developer_mode_enabled, download_and_launch,
+    save_developer_mode, save_update_snooze,
+)
 
 
 class FTPExplorerApp:
@@ -24,6 +27,7 @@ class FTPExplorerApp:
         self.busy = False
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
+        self.developer_mode = developer_mode_enabled()
         self.passive_var = tk.BooleanVar(value=True)
         self.language_var = tk.StringVar(value="English")
         self.entries = []
@@ -35,6 +39,46 @@ class FTPExplorerApp:
 
     def tr(self, key, *args):
         return translate(key, self.language, *args)
+
+    def _set_log_visibility(self):
+        if self.developer_mode:
+            if not self.log_frame.winfo_manager():
+                self.log_frame.pack(fill="both", padx=10, pady=8)
+        elif self.log_frame.winfo_manager():
+            self.log_frame.pack_forget()
+
+    def open_settings(self):
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.tr("settings"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=14)
+        frame.pack(fill="both", expand=True)
+        developer_var = tk.BooleanVar(value=self.developer_mode)
+        ttk.Checkbutton(
+            frame, text=self.tr("developer_mode"), variable=developer_var
+        ).pack(anchor="w", pady=(0, 12))
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x")
+
+        def save():
+            enabled = developer_var.get()
+            try:
+                save_developer_mode(enabled)
+            except OSError as exc:
+                messagebox.showerror(self.tr("settings"), str(exc), parent=dialog)
+                return
+            self.developer_mode = enabled
+            self._set_log_visibility()
+            dialog.destroy()
+
+        ttk.Button(buttons, text=self.tr("save"), command=save).pack(side="right")
+        ttk.Button(buttons, text=self.tr("cancel"), command=dialog.destroy).pack(side="right", padx=(0, 6))
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{x}+{y}")
 
     def _build_ui(self):
         self.root.title(self.tr("app_title"))
@@ -57,6 +101,8 @@ class FTPExplorerApp:
         )
         self.language_box.pack(side="right", padx=6)
         self.language_box.bind("<<ComboboxSelected>>", self.change_language)
+        self.settings_button = ttk.Button(connection, text=self.tr("settings"), command=self.open_settings)
+        self.settings_button.pack(side="right", padx=5)
 
         toolbar = ttk.Frame(self.root)
         toolbar.pack(fill="x", padx=10, pady=5)
@@ -65,12 +111,20 @@ class FTPExplorerApp:
         self.up_button.pack(side="left", padx=2)
         self.refresh_button = ttk.Button(toolbar, text="↻", width=3, command=self.refresh)
         self.refresh_button.pack(side="left", padx=2)
-        self.download_button = ttk.Button(toolbar, text="↓", width=3, command=self.download)
-        self.download_button.pack(side="left", padx=2)
         self.passive_check = ttk.Checkbutton(toolbar, text=self.tr("passive"), variable=self.passive_var)
         self.passive_check.pack(side="left", padx=15)
         self.status = ttk.Label(toolbar, text=self.tr("disconnected"))
         self.status.pack(side="right", padx=5)
+        self.download_button = ttk.Button(toolbar, text="↓", width=3, command=self.download)
+        self.download_button.pack(side="right", padx=2)
+
+        self.progress_frame = ttk.Frame(self.root)
+        self.progress_label = ttk.Label(self.progress_frame, text="")
+        self.progress_label.pack(side="left", padx=(0, 8))
+        self.download_progress = ttk.Progressbar(self.progress_frame, mode="determinate", maximum=100)
+        self.download_progress.pack(side="left", fill="x", expand=True)
+        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4))
+        self.progress_frame.pack_forget()
 
         path_frame = ttk.Frame(self.root)
         path_frame.pack(fill="x", padx=10, pady=5)
@@ -99,16 +153,16 @@ class FTPExplorerApp:
         self.tree.bind("<Double-1>", self.open_selected)
 
         self.log_frame = ttk.LabelFrame(self.root, text=self.tr("connection_log"))
-        self.log_frame.pack(fill="both", padx=10, pady=8)
         self.log_text = tk.Text(self.log_frame, height=8, state="disabled")
         self.log_text.pack(fill="both", expand=True, padx=5, pady=5)
+        self._set_log_visibility()
 
     def change_language(self, event=None):
         self.language = "zh" if self.language_var.get() == "中文" else "en"
         self.root.title(self.tr("app_title"))
         for widget, key in (
             (self.connect_button, "connect"), (self.disconnect_button, "disconnect"),
-            (self.passive_check, "passive"),
+            (self.passive_check, "passive"), (self.settings_button, "settings"),
             (self.path_title, "remote_path"),
         ):
             widget.config(text=self.tr(key))
@@ -122,6 +176,42 @@ class FTPExplorerApp:
     def _update_status(self):
         key = "working" if self.busy else ("connected" if self.connected else "disconnected")
         self.status.config(text=self.tr(key))
+
+    def _start_download_progress(self):
+        self.download_progress.stop()
+        self.download_progress.configure(mode="determinate", maximum=100)
+        self.download_progress["value"] = 0
+        self.progress_label.config(text=self.tr("download_starting"))
+        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_label.master)
+
+    def _update_download_progress(self, transferred, total):
+        if not self.progress_frame.winfo_manager():
+            self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_label.master)
+        if total and total > 0:
+            self.download_progress.stop()
+            self.download_progress.configure(mode="determinate", maximum=100)
+            percent = min(100, transferred * 100 / total)
+            self.download_progress["value"] = percent
+            self.progress_label.config(
+                text=self.tr("download_progress", self._format_bytes(transferred), self._format_bytes(total), percent)
+            )
+        else:
+            self.download_progress.configure(mode="indeterminate")
+            self.download_progress.start(12)
+            self.progress_label.config(text=self.tr("download_transferred", self._format_bytes(transferred)))
+
+    def _hide_download_progress(self):
+        self.download_progress.stop()
+        self.progress_frame.pack_forget()
+
+    @staticmethod
+    def _format_bytes(value):
+        amount = float(value)
+        for unit in ("B", "KB", "MB", "GB", "TB"):
+            if amount < 1024 or unit == "TB":
+                return f"{amount:.1f} {unit}" if unit != "B" else f"{int(amount)} B"
+            amount /= 1024
+        return f"{amount:.1f} TB"
 
     def _update_modified_heading(self):
         label = self.tr("modified")
@@ -137,7 +227,7 @@ class FTPExplorerApp:
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
-    def _run_async(self, task, callback):
+    def _run_async(self, task, callback, with_progress=False):
         if self.busy:
             return
         passive = self.passive_var.get()  # Read Tk state only on the UI thread.
@@ -146,7 +236,10 @@ class FTPExplorerApp:
 
         def worker():
             try:
-                self.events.put(("success", callback, task(passive)))
+                def report_progress(transferred, total):
+                    self.events.put(("progress", (transferred, total), None))
+                result = task(passive, report_progress) if with_progress else task(passive)
+                self.events.put(("success", callback, result))
             except Exception as exc:
                 self.events.put(("error", exc, None))
 
@@ -156,6 +249,9 @@ class FTPExplorerApp:
         try:
             while True:
                 event, data, result = self.events.get_nowait()
+                if event == "progress":
+                    self._update_download_progress(*data)
+                    continue
                 self.busy = False
                 self._update_status()
                 if event == "success":
@@ -175,6 +271,7 @@ class FTPExplorerApp:
                 elif isinstance(data, FTPSUnavailable):
                     self._offer_plain_ftp_fallback(data)
                 else:
+                    self._hide_download_progress()
                     self.connect_button.config(state="normal")
                     self.log(self.tr("error_prefix", data))
                     self.status.config(text=self.tr("operation_failed"))
@@ -431,16 +528,21 @@ class FTPExplorerApp:
             return
         self.log(self.tr("downloading", filename))
 
-        def task(passive):
+        def task(passive, report_progress):
             client = self._active_client(passive)
             try:
-                return client.download_file(self.current_path, filename, destination)
+                return client.download_file(
+                    self.current_path, filename, destination,
+                    progress_callback=report_progress,
+                )
             except Exception:
                 self._close_session()
                 raise
 
         def done(path):
+            self._hide_download_progress()
             self.log(self.tr("downloaded", path))
             messagebox.showinfo(self.tr("download_complete"), self.tr("saved_to", path))
 
-        self._run_async(task, done)
+        self._start_download_progress()
+        self._run_async(task, done, with_progress=True)
