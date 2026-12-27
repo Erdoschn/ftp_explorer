@@ -16,21 +16,27 @@ def _corner_radius(width, height):
 class _CanvasButton(tk.Canvas):
     """Flat custom button whose corner radius scales with its shortest side."""
 
-    def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None, background=None):
+    def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None, background=None, icon_only=False, tooltip=None):
         import tkinter.font as tkfont
 
         self.palette = palette
         self.label = text
         self.command = command
         self.variant = "accent" if style == "Accent.TButton" else "quiet"
+        self.icon_only = icon_only
+        self.tooltip = tooltip
         self.disabled = False
         self.hovered = False
         self.pressed = False
-        self.font = tkfont.Font(root=parent, family="Segoe UI Semibold" if self.variant == "accent" else "Segoe UI", size=10)
-        natural = self.font.measure(text) + 28
-        if width:
+        self.font = tkfont.Font(
+            root=parent,
+            family="Segoe UI Symbol" if icon_only else ("Segoe UI Semibold" if self.variant == "accent" else "Segoe UI"),
+            size=16 if icon_only else 10,
+        )
+        natural = 36 if icon_only else self.font.measure(text) + 28
+        if width and not icon_only:
             natural = max(natural, self.font.measure("M" * width) + 20)
-        height = 38
+        height = 36 if icon_only else 38
         super().__init__(parent, width=natural, height=height, highlightthickness=0,
                          bd=0, relief="flat", background=background or palette["window"],
                          cursor="hand2", takefocus=True)
@@ -81,6 +87,11 @@ class _CanvasButton(tk.Canvas):
         if self.disabled:
             fill=self.palette["surface_muted"]
             foreground=self.palette["muted"]
+        elif self.icon_only:
+            fill = self.palette["selection"] if self.pressed else (
+                self.palette["surface_muted"] if self.hovered else self.palette["surface"]
+            )
+            foreground = self.palette["accent"] if self.hovered or self.pressed else self.palette["text"]
         elif self.variant == "accent":
             fill=self.palette["accent_pressed"] if self.pressed else (self.palette["accent_hover"] if self.hovered else self.palette["accent"])
             foreground="#FFFFFF"
@@ -88,6 +99,8 @@ class _CanvasButton(tk.Canvas):
             fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
             foreground=self.palette["text"]
         self._shape(1,1,w-1,h-1,_corner_radius(w-2,h-2),fill)
+        if self.icon_only:
+            self.create_rectangle(1, 1, w-1, h-1, outline=self.palette["border"], width=1)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
     def _enter(self, event):
@@ -285,7 +298,7 @@ class ThemePack:
         style.configure("Section.TLabel", font=("Segoe UI Semibold", 11), background=p["surface"])
         style.configure("Muted.TLabel", background=p["surface"], foreground=p["muted"])
         style.configure("Path.TLabel", background=p["surface"], foreground=p["accent"], font=("Segoe UI", 10))
-        style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("Segoe UI", 12, "bold"))
+        style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("Segoe UI", 14, "bold"))
         style.configure("TEntry", padding=(11, 9), fieldbackground=p["surface"], bordercolor=p["border"])
         style.configure("Minimal.TCombobox", padding=(9, 7), fieldbackground=p["surface"],
                         background=p["surface_muted"], bordercolor=p["border"], arrowcolor=p["muted"])
@@ -388,6 +401,16 @@ class ThemePack:
         background = ttk.Style(parent).lookup(parent_style or "TFrame", "background")
         return _CanvasButton(parent, self.palette, text=text, command=command,
                              style=style, width=width, background=background or self.palette["window"])
+
+    def create_icon_button(self, parent, glyph, command=None, tooltip=None):
+        """Create a compact Windows-style toolbar button with a centered line glyph."""
+        parent_style = parent.cget("style") if isinstance(parent, ttk.Widget) else "TFrame"
+        background = ttk.Style(parent).lookup(parent_style or "TFrame", "background")
+        return _CanvasButton(
+            parent, self.palette, text=glyph, command=command,
+            width=None, background=background or self.palette["window"],
+            icon_only=True, tooltip=tooltip,
+        )
 
     def create_scrollbar(self, parent, orient, command):
         """Create a theme-owned scrollbar widget compatible with Treeview yscrollcommand."""
