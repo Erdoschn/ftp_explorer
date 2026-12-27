@@ -73,6 +73,23 @@ class StatusPresentationTests(unittest.TestCase):
         app.status_suffix.config.assert_called_once_with(text="")
 
 
+class ResponsiveFileColumnTests(unittest.TestCase):
+    """The filename column must absorb available width on window resize."""
+
+    def test_name_column_is_stretchable_and_metadata_columns_are_fixed(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.tree = Mock()
+
+        app._configure_file_columns()
+
+        app.tree.column.assert_any_call(
+            "name", width=280, minwidth=130, anchor="w", stretch=True,
+        )
+        app.tree.column.assert_any_call(
+            "modified", width=220, minwidth=150, anchor="w", stretch=False,
+        )
+
+
 class FileColumnSizingTests(unittest.TestCase):
     """Old saved preferences must not restore the oversized filename column."""
 
