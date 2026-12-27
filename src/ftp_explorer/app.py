@@ -23,6 +23,7 @@ class FTPExplorerApp:
         self.connected = False
         self.busy = False
         self.secure = True
+        self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.passive_var = tk.BooleanVar(value=True)
         self.language_var = tk.StringVar(value="English")
         self.entries = []
@@ -59,12 +60,13 @@ class FTPExplorerApp:
 
         toolbar = ttk.Frame(self.root)
         toolbar.pack(fill="x", padx=10, pady=5)
-        self.up_button = ttk.Button(toolbar, text=self.tr("up"), command=self.go_up)
-        self.up_button.pack(side="left", padx=3)
-        self.refresh_button = ttk.Button(toolbar, text=self.tr("refresh"), command=self.refresh)
-        self.refresh_button.pack(side="left", padx=3)
-        self.download_button = ttk.Button(toolbar, text=self.tr("download"), command=self.download)
-        self.download_button.pack(side="left", padx=3)
+        # Compact, familiar glyph controls; keep labels in the language catalog for accessibility/help.
+        self.up_button = ttk.Button(toolbar, text="↑", width=3, command=self.go_up)
+        self.up_button.pack(side="left", padx=2)
+        self.refresh_button = ttk.Button(toolbar, text="↻", width=3, command=self.refresh)
+        self.refresh_button.pack(side="left", padx=2)
+        self.download_button = ttk.Button(toolbar, text="↓", width=3, command=self.download)
+        self.download_button.pack(side="left", padx=2)
         self.passive_check = ttk.Checkbutton(toolbar, text=self.tr("passive"), variable=self.passive_var)
         self.passive_check.pack(side="left", padx=15)
         self.status = ttk.Label(toolbar, text=self.tr("disconnected"))
@@ -106,8 +108,7 @@ class FTPExplorerApp:
         self.root.title(self.tr("app_title"))
         for widget, key in (
             (self.connect_button, "connect"), (self.disconnect_button, "disconnect"),
-            (self.up_button, "up"), (self.refresh_button, "refresh"),
-            (self.download_button, "download"), (self.passive_check, "passive"),
+            (self.passive_check, "passive"),
             (self.path_title, "remote_path"),
         ):
             widget.config(text=self.tr(key))
@@ -197,10 +198,19 @@ class FTPExplorerApp:
         self.log(self.tr("connecting_ftps", self.settings.host, self.settings.port))
 
         def task(passive):
-            with self._client(passive) as client:
-                return client.list_directory(self.current_path)
+            client = self._client(passive)
+            try:
+                client.connect()
+                entries = client.list_directory(self.current_path)
+                return client, entries
+            except Exception:
+                client.close()
+                raise
 
-        def done(entries):
+        def done(result):
+            client, entries = result
+            self._close_session()
+            self.ftp_client = client
             self.connected = True
             self._show_entries(entries)
             self.log(self.tr("login_success"))
@@ -223,10 +233,19 @@ class FTPExplorerApp:
         self.connect_button.config(state="disabled")
 
         def task(passive):
-            with self._client(passive) as client:
-                return client.list_directory(self.current_path)
+            client = self._client(passive)
+            try:
+                client.connect()
+                entries = client.list_directory(self.current_path)
+                return client, entries
+            except Exception:
+                client.close()
+                raise
 
-        def done(entries):
+        def done(result):
+            client, entries = result
+            self._close_session()
+            self.ftp_client = client
             self.connect_button.config(state="normal")
             self.connected = True
             self._show_entries(entries)
@@ -324,9 +343,29 @@ class FTPExplorerApp:
         self._update_modified_heading()
         self.log(self.tr("sorted_newest" if self.modified_sort_desc else "sorted_oldest"))
 
+    def _close_session(self):
+        client, self.ftp_client = self.ftp_client, None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    def _active_client(self, passive):
+        # All FTP operations are serialized by _run_async, so this session is
+        # never used concurrently from multiple worker threads.
+        if self.ftp_client is None or self.ftp_client.ftp is None:
+            self.ftp_client = self._client(passive)
+            self.ftp_client.connect()
+        return self.ftp_client
+
     def _list_task(self, path, passive):
-        with self._client(passive) as client:
+        client = self._active_client(passive)
+        try:
             return client.list_directory(path)
+        except Exception:
+            self._close_session()
+            raise
 
     def refresh(self):
         if self.connected:
@@ -337,6 +376,7 @@ class FTPExplorerApp:
             self.log(self.tr("wait_before_disconnect"))
             return
         self.connected = False
+        self._close_session()
         self.tree.delete(*self.tree.get_children())
         self.items.clear()
         self.entries.clear()
@@ -388,8 +428,12 @@ class FTPExplorerApp:
         self.log(self.tr("downloading", filename))
 
         def task(passive):
-            with self._client(passive) as client:
+            client = self._active_client(passive)
+            try:
                 return client.download_file(self.current_path, filename, destination)
+            except Exception:
+                self._close_session()
+                raise
 
         def done(path):
             self.log(self.tr("downloaded", path))
