@@ -66,7 +66,7 @@ class StatusPresentationTests(unittest.TestCase):
         app._update_status()
 
         app.status_prefix.config.assert_called_once_with(text="状态：")
-        app.status.config.assert_called_once_with(foreground="#23865B", text="已连接（")
+        app.status.config.assert_called_once_with(foreground="#23865B", text="已连接")
         app.status_warning.config.assert_called_once_with(
             foreground="#B7791F", text="（未加密）",
         )
