@@ -123,8 +123,8 @@ class FTPExplorerApp:
     def _build_ui(self):
         self.theme = load_theme(self.root)
         self.root.title(self.tr("app_title"))
-        self.root.geometry("1080x720")
-        self.root.minsize(860, 560)
+        self.root.geometry("1280x820")
+        self.root.minsize(960, 640)
 
         content = ttk.Frame(self.root, padding=(26, 20, 26, 20))
         content.pack(fill="both", expand=True)
@@ -209,10 +209,10 @@ class FTPExplorerApp:
         for col in ("name", "type", "size", "modified"):
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
         # All four heading separators are draggable; minimums preserve readability.
-        self.tree.column("name", width=500, minwidth=180, anchor="w", stretch=True)
-        self.tree.column("type", width=110, minwidth=75, anchor="w", stretch=False)
-        self.tree.column("size", width=120, minwidth=85, anchor="e", stretch=False)
-        self.tree.column("modified", width=180, minwidth=125, anchor="w", stretch=False)
+        self.tree.column("name", width=400, minwidth=160, anchor="w", stretch=True)
+        self.tree.column("type", width=160, minwidth=100, anchor="w", stretch=False)
+        self.tree.column("size", width=150, minwidth=100, anchor="e", stretch=False)
+        self.tree.column("modified", width=250, minwidth=150, anchor="w", stretch=False)
         self._restore_column_widths()
         self.tree.bind("<ButtonRelease-1>", self._save_column_widths, add="+")
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
