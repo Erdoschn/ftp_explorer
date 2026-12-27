@@ -13,11 +13,16 @@ jobs:
   test-and-build:
     runs-on: windows-latest
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ github.ref }}
-          fetch-depth: 0
+      - name: Download source archive
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "ftp-explorer-source.zip"
+          $extract = Join-Path $env:RUNNER_TEMP "ftp-explorer-source"
+          $headers = @{ "User-Agent" = "FTP-Explorer-CI"; "Accept" = "application/vnd.github+json" }
+          Invoke-WebRequest -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" -Headers $headers -OutFile $archive
+          Expand-Archive -Path $archive -DestinationPath $extract -Force
+          $sourceRoot = Get-ChildItem -Path $extract -Directory | Select-Object -First 1
+          Copy-Item -Path "$($sourceRoot.FullName)\\*" -Destination $env:GITHUB_WORKSPACE -Recurse -Force
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -47,6 +52,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         shell: pwsh
         run: |
-          gh release create "$env:GITHUB_REF_NAME" "dist/FTPExplorer.exe" --title "$env:GITHUB_REF_NAME" --generate-notes
+          gh release create "$env:GITHUB_REF_NAME" "dist/FTPExplorer.exe" --target "$env:GITHUB_SHA" --title "$env:GITHUB_REF_NAME" --generate-notes
