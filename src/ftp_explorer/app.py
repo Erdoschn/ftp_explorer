@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
@@ -166,6 +167,8 @@ class FTPExplorerApp:
                     self._show_update_dialog(data)
                 elif event == "update_ready":
                     self.log(self.tr("update_downloaded", data))
+                    if getattr(sys, "frozen", False):
+                        self.root.destroy()
                 elif event == "update_check_error":
                     pass
                 elif isinstance(data, FTPSUnavailable):
