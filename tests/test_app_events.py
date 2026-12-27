@@ -54,6 +54,8 @@ class StatusPresentationTests(unittest.TestCase):
         app.status_indicator = Mock()
         app._set_indicator = Mock()
         app._connecting = False
+        app._indicator_after_id = None
+        app.root = Mock()
         app.status = Mock()
         app.status_warning = Mock()
         labels = {
