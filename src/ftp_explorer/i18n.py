@@ -38,6 +38,22 @@ TEXT = {
     "disconnected_log": ("Disconnected.", "已断开连接。"),
     "error_prefix": ("ERROR: {}", "错误：{}"),
     "interface_error": ("ERROR updating the interface: {}", "界面更新错误：{}"),
+    "connecting_ftps": ("Trying secure FTPS connection to {}:{} ...", "正在尝试安全 FTPS 连接 {}:{} ..."),
+    "connection_security": ("Connection protocol: {}", "当前连接协议：{}"),
+    "ftps_unavailable_title": ("FTPS not supported", "服务器不支持 FTPS"),
+    "ftps_fallback_warning": (
+        "The server rejected FTPS ({}). Switch to plain FTP? Credentials and file contents will not be encrypted.",
+        "服务器拒绝了 FTPS（{}）。是否改用普通 FTP？账号密码和文件内容将不会加密传输。"
+    ),
+    "fallback_declined": ("Plain FTP fallback cancelled.", "已取消切换到普通 FTP。"),
+    "fallback_plain_ftp": ("WARNING: retrying with unencrypted FTP.", "警告：正在使用未加密的普通 FTP 重试。"),
+    "update_title": ("Software update", "软件更新"),
+    "update_available": ("A new version ({}) is available.", "发现新版本（{}）。"),
+    "dont_remind_week": ("Don't remind me for one week", "一周内不再提醒"),
+    "install_now": ("Install now", "现在安装"),
+    "later": ("Later", "稍后安装"),
+    "downloading_update": ("Downloading update {} ...", "正在下载更新 {} ..."),
+    "update_downloaded": ("Update downloaded and launched: {}", "更新已下载并启动：{}"),
 }
 
 
