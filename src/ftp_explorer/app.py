@@ -9,7 +9,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
-from .sorting import sort_entries
+from .sorting import sort_entries_by
 from .update_checker import check_latest_release, download_and_launch, save_update_snooze
 from .preferences import (
     developer_mode_enabled, passive_mode_enabled, save_preferences,
@@ -33,7 +33,8 @@ class FTPExplorerApp:
         self.language_var = tk.StringVar(value="English")
         self.entries = []
         self.items = {}
-        self.modified_sort_desc = None
+        self.sort_column = None
+        self.sort_ascending = True
         self._build_ui()
         self.root.after(100, self._process_events)
         self.root.after(1800, self._check_updates_async)
@@ -54,30 +55,30 @@ class FTPExplorerApp:
         dialog.transient(self.root)
         dialog.resizable(False, False)
         dialog.grab_set()
-        frame = ttk.Frame(dialog, padding=22, style="Card.TFrame")
-        frame.pack(fill="both", expand=True)
+        frame, frame_content = self.theme.create_card(dialog, padding=22)
+        frame.pack(fill="both", expand=True, padx=12, pady=12)
 
-        ttk.Label(frame, text=self.tr("settings_description"), style="Muted.TLabel",
+        ttk.Label(frame_content, text=self.tr("settings_description"), style="Muted.TLabel",
                   wraplength=390).pack(anchor="w", pady=(0, 18))
-        ttk.Label(frame, text=self.tr("transfer_mode"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(frame_content, text=self.tr("transfer_mode"), style="Section.TLabel").pack(anchor="w")
         transfer_var = tk.StringVar(value="passive" if self.passive_var.get() else "active")
-        options = ttk.Frame(frame, style="Card.TFrame")
+        options = ttk.Frame(frame_content, style="Card.TFrame")
         options.pack(fill="x", pady=(5, 2))
         ttk.Radiobutton(options, text=self.tr("passive_mode"), value="passive",
                         variable=transfer_var).pack(anchor="w", pady=2)
         ttk.Radiobutton(options, text=self.tr("active_mode"), value="active",
                         variable=transfer_var).pack(anchor="w", pady=2)
-        ttk.Label(frame, text=self.tr("passive_hint"), style="Muted.TLabel",
+        ttk.Label(frame_content, text=self.tr("passive_hint"), style="Muted.TLabel",
                   wraplength=390).pack(anchor="w", pady=(2, 18))
 
-        ttk.Label(frame, text=self.tr("advanced_settings"), style="Section.TLabel").pack(anchor="w")
+        ttk.Label(frame_content, text=self.tr("advanced_settings"), style="Section.TLabel").pack(anchor="w")
         developer_var = tk.BooleanVar(value=self.developer_mode)
-        ttk.Checkbutton(frame, text=self.tr("developer_mode"),
+        ttk.Checkbutton(frame_content, text=self.tr("developer_mode"),
                         variable=developer_var).pack(anchor="w", pady=(5, 2))
-        ttk.Label(frame, text=self.tr("developer_mode_hint"), style="Muted.TLabel",
+        ttk.Label(frame_content, text=self.tr("developer_mode_hint"), style="Muted.TLabel",
                   wraplength=390).pack(anchor="w", pady=(0, 18))
 
-        buttons = ttk.Frame(frame, style="Card.TFrame")
+        buttons = ttk.Frame(frame_content, style="Card.TFrame")
         buttons.pack(fill="x")
 
         def save():
@@ -133,15 +134,15 @@ class FTPExplorerApp:
         )
         self.settings_button.pack(side="right", padx=(0, 4), pady=5)
 
-        connection = ttk.Frame(content, style="Card.TFrame", padding=18)
+        connection, connection_content = self.theme.create_card(content, padding=18)
         connection.pack(fill="x", pady=(0, 14))
-        self.connection_title = ttk.Label(connection, text=self.tr("connection"), style="Section.TLabel")
+        self.connection_title = ttk.Label(connection_content, text=self.tr("connection"), style="Section.TLabel")
         self.connection_title.pack(anchor="w")
-        self.connection_hint_label = ttk.Label(connection, text=self.tr("connection_hint"), style="Muted.TLabel")
+        self.connection_hint_label = ttk.Label(connection_content, text=self.tr("connection_hint"), style="Muted.TLabel")
         self.connection_hint_label.pack(anchor="w", pady=(3, 12))
-        self.url_label = ttk.Label(connection, text=self.tr("url_label"), style="Card.TLabel")
+        self.url_label = ttk.Label(connection_content, text=self.tr("url_label"), style="Card.TLabel")
         self.url_label.pack(anchor="w", pady=(0, 5))
-        connect_row = ttk.Frame(connection, style="Card.TFrame")
+        connect_row = ttk.Frame(connection_content, style="Card.TFrame")
         connect_row.pack(fill="x")
         self.url_entry = ttk.Entry(connect_row)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
@@ -164,39 +165,38 @@ class FTPExplorerApp:
         self.status = ttk.Label(toolbar, text=self.tr("disconnected"), style="Status.TLabel")
         self.status.pack(side="right", padx=(0, 14))
 
-        self.progress_frame = ttk.Frame(content, style="Card.TFrame", padding=10)
-        self.progress_label = ttk.Label(self.progress_frame, text="", style="Muted.TLabel")
+        self.progress_frame, progress_content = self.theme.create_card(content, padding=10)
+        self.progress_label = ttk.Label(progress_content, text="", style="Muted.TLabel")
         self.progress_label.pack(side="left", padx=(0, 10))
-        self.download_progress = ttk.Progressbar(self.progress_frame, mode="determinate", maximum=100)
+        self.download_progress = ttk.Progressbar(progress_content, mode="determinate", maximum=100)
         self.download_progress.pack(side="left", fill="x", expand=True)
         self.progress_frame.pack(fill="x", pady=(0, 10))
         self.progress_frame.pack_forget()
 
-        path_card = ttk.Frame(content, style="Card.TFrame", padding=(14, 10))
-        path_card.pack(fill="x", pady=(0, 10))
-        self.path_title = ttk.Label(path_card, text=self.tr("remote_path"), style="Muted.TLabel")
+        self.path_card, path_content = self.theme.create_card(content, padding=(14, 10))
+        self.path_card.pack(fill="x", pady=(0, 10))
+        self.path_title = ttk.Label(path_content, text=self.tr("remote_path"), style="Muted.TLabel")
         self.path_title.pack(side="left")
-        self.path_label = ttk.Label(path_card, text="/", style="Path.TLabel")
+        self.path_label = ttk.Label(path_content, text="/", style="Path.TLabel")
         self.path_label.pack(side="left", padx=(10, 0))
 
-        self.file_frame = ttk.Frame(content, style="Card.TFrame", padding=(14, 12))
+        self.file_frame, self.file_content = self.theme.create_card(content, padding=(14, 12))
         self.file_frame.pack(fill="both", expand=True)
-        files_header = ttk.Frame(self.file_frame, style="Card.TFrame")
+        files_header = ttk.Frame(self.file_content, style="Card.TFrame")
         files_header.pack(fill="x", pady=(0, 8))
         self.files_title = ttk.Label(files_header, text=self.tr("remote_files"), style="Section.TLabel")
         self.files_title.pack(side="left")
         self.files_hint_label = ttk.Label(files_header, text=self.tr("files_hint"), style="Muted.TLabel")
         self.files_hint_label.pack(side="right")
 
-        table = ttk.Frame(self.file_frame, style="Card.TFrame")
+        table = ttk.Frame(self.file_content, style="Card.TFrame")
         table.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(
             table, columns=("name", "type", "size", "modified"),
             show="headings", selectmode="browse",
         )
-        for col in ("name", "type", "size"):
-            self.tree.heading(col, text=self.tr(col))
-        self.tree.heading("modified", text=self.tr("modified"), command=self.sort_by_modified)
+        for col in ("name", "type", "size", "modified"):
+            self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
         self.tree.column("name", width=500, minwidth=220, anchor="w", stretch=True)
         self.tree.column("type", width=110, minwidth=90, anchor="w", stretch=False)
         self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
@@ -208,11 +208,11 @@ class FTPExplorerApp:
         self.theme.configure_tree(self.tree)
         self.tree.bind("<Double-1>", self.open_selected)
 
-        self.log_frame = ttk.Frame(content, style="Card.TFrame", padding=10)
-        self.log_title = ttk.Label(self.log_frame, text=self.tr("connection_log"), style="Section.TLabel")
+        self.log_frame, log_content = self.theme.create_card(content, padding=10)
+        self.log_title = ttk.Label(log_content, text=self.tr("connection_log"), style="Section.TLabel")
         self.log_title.pack(anchor="w")
         self.log_text = tk.Text(
-            self.log_frame, height=7, state="disabled", relief="flat",
+            log_content, height=7, state="disabled", relief="flat",
             borderwidth=0, padx=8, pady=8, wrap="word",
             background=self.theme.palette["surface"],
             foreground=self.theme.palette["text"],
@@ -235,9 +235,7 @@ class FTPExplorerApp:
         self.files_title.config(text=self.tr("remote_files"))
         self.files_hint_label.config(text=self.tr("files_hint"))
         self.log_title.config(text=self.tr("connection_log"))
-        for col in ("name", "type", "size"):
-            self.tree.heading(col, text=self.tr(col))
-        self._update_modified_heading()
+        self._update_sort_headings()
         self._update_status()
 
     def _update_status(self):
@@ -249,7 +247,7 @@ class FTPExplorerApp:
         self.download_progress.configure(mode="determinate", maximum=100)
         self.download_progress["value"] = 0
         self.progress_label.config(text=self.tr("download_starting"))
-        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_label.master)
+        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
 
     def _update_download_progress(self, transferred, total):
         if not self.progress_frame.winfo_manager():
@@ -281,13 +279,15 @@ class FTPExplorerApp:
             amount /= 1024
         return f"{amount:.1f} TB"
 
-    def _update_modified_heading(self):
-        label = self.tr("modified")
-        if self.modified_sort_desc is True:
-            label += " ↓"
-        elif self.modified_sort_desc is False:
-            label += " ↑"
-        self.tree.heading("modified", text=label, command=self.sort_by_modified)
+    def _update_sort_headings(self):
+        for column in ("name", "type", "size", "modified"):
+            label = self.tr(column)
+            if self.sort_column == column:
+                label += " ↑" if self.sort_ascending else " ↓"
+            self.tree.heading(
+                column, text=label,
+                command=lambda key=column: self.sort_by_column(key),
+            )
 
     def log(self, message):
         self.log_text.configure(state="normal")
@@ -485,9 +485,10 @@ class FTPExplorerApp:
 
     def _show_entries(self, entries):
         self.entries = list(entries)
-        self.modified_sort_desc = None
+        self.sort_column = None
+        self.sort_ascending = True
         self._render_entries(self.entries)
-        self._update_modified_heading()
+        self._update_sort_headings()
 
     def _render_entries(self, entries):
         self.tree.delete(*self.tree.get_children())
@@ -501,12 +502,18 @@ class FTPExplorerApp:
             ))
         self.path_label.config(text=self.current_path)
 
-    def sort_by_modified(self):
-        self.modified_sort_desc = self.modified_sort_desc is not True
-        ordered = sort_entries(self.entries, newest_first=self.modified_sort_desc)
+    def sort_by_column(self, column):
+        if self.sort_column == column:
+            self.sort_ascending = not self.sort_ascending
+        else:
+            self.sort_column = column
+            self.sort_ascending = True
+        ordered = sort_entries_by(self.entries, column, ascending=self.sort_ascending)
+        self.entries = ordered
         self._render_entries(ordered)
-        self._update_modified_heading()
-        self.log(self.tr("sorted_newest" if self.modified_sort_desc else "sorted_oldest"))
+        self._update_sort_headings()
+        direction = "ascending" if self.sort_ascending else "descending"
+        self.log(self.tr("sorted_column", self.tr(column), self.tr(direction)))
 
     def _close_session(self):
         client, self.ftp_client = self.ftp_client, None
