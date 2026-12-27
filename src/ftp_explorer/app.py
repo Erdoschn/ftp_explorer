@@ -445,7 +445,7 @@ class FTPExplorerApp:
                   wraplength=360).pack(anchor="w", pady=(0, 12))
         suppress = tk.BooleanVar(value=False)
         ttk.Checkbutton(frame, text=self.tr("dont_remind_week"),
-                        variable=suppress).pack(anchor="w", pady=(0, 12))
+                        variable=suppress, style="Minimal.TCheckbutton").pack(anchor="w", pady=(0, 12))
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x")
 
