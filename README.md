@@ -1,17 +1,17 @@
 # FTP Explorer
-A lightweight desktop FTP browser built with Python and Tkinter. The interface supports English and Simplified Chinese, FTPS-first connections, update notifications, remote directory navigation, Modified-column sorting, and file downloads.
+A lightweight desktop FTP browser built with Python and Tkinter. The interface uses a clean, customer-oriented layout and supports English and Simplified Chinese, FTPS-first connections, update notifications, remote directory navigation, Modified-column sorting, and file downloads.
 
 ## Features
 - Explicit FTPS (AUTH TLS + protected data channel) is attempted first. Plain FTP fallback is offered only when the server explicitly rejects AUTH TLS; certificate, TLS negotiation, network, and login failures never trigger downgrade. Fallback requires user confirmation and warns that credentials and data will be unencrypted.
 - FTP URL connection (`ftp://username:password@host:port/path`)
-- Passive mode toggle
+- Passive / Active data connection mode in Settings (Passive is the default and recommended for most networks)
 - MLSD directory listing with a traditional `LIST` fallback
 - Double-click folders to navigate; use **Up** to go to the parent directory
 - Click **Modified** to alternate between newest-first and oldest-first
 - Download selected files with live byte and percentage progress (when the server reports file size)
 - Compact navigation toolbar with download action separated on the right
 - Developer mode in Settings; connection logs are collapsed by default and shown only when developer mode is enabled
-- English / 中文 interface
+- Minimal, customer-oriented interface with an isolated, replaceable theme pack\n- English / 中文 interface
 - Downloads are written to a temporary file and moved into place only after a successful transfer
 - Checks GitHub Releases at startup; choose Install now or Later, with an optional one-week reminder pause.
 
@@ -48,12 +48,16 @@ The project does not contain server credentials. Do not commit real FTP URLs, pa
 ## Project structure
 ```text
 src/ftp_explorer/
-  app.py          Tkinter UI and background task coordination
-  ftp_client.py   FTP protocol, URL parsing, listing and download operations
-  i18n.py         English / Chinese translations
-  sorting.py      Modified timestamp parsing and sorting
+  app.py             UI controller and background task coordination
+  ftp_client.py      FTP protocol, URL parsing, listing and download operations
+  preferences.py     Local preferences, independent of Tkinter and FTP
+  i18n.py            English / Chinese translations
+  sorting.py         Modified timestamp parsing and sorting
   update_checker.py  GitHub Releases update checks and portable EXE updates
-  __main__.py     Application entry point
+  presentation/
+    theme_loader.py  Theme-pack discovery and registration
+    themes/minimal/  Default visual extension pack (tokens, ttk styles, manifest)
+  __main__.py        Application entry point
 installer/
   FTPExplorer.iss Inno Setup installer definition
 tests/            Offline unit tests
