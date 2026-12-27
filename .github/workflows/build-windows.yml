@@ -52,6 +52,16 @@ jobs:
           Stop-Process -Id $process.Id -Force
       - name: Build portable EXE
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplorer --paths src launcher.py
+      - name: Smoke-test final windowed executable startup
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "dist/FTPExplorer.exe" -PassThru
+          Start-Sleep -Seconds 10
+          $process.Refresh()
+          if ($process.HasExited) {
+            throw "Final windowed executable exited during startup (exit code $($process.ExitCode))."
+          }
+          Stop-Process -Id $process.Id -Force
       - name: Verify standalone executable
         shell: pwsh
         run: |
