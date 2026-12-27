@@ -5,7 +5,7 @@ TEXT = {
     "app_subtitle": ("A simple way to browse and download files", "轻松浏览和下载远程文件"),
     "connection_hint": ("Enter your FTP server address to get started.", "输入 FTP 服务器地址以开始连接。"),
     "url_label": ("Server address", "服务器地址"),
-    "files_hint": ("Double-click a folder to open it", "双击文件夹即可打开"),
+    "files_hint": ("Double-click a folder to open it or a file to download", "双击文件夹可打开，双击文件可下载"),
     "language": ("Language", "语言"),
     "settings_description": ("Choose how FTP data connections are established. These settings are saved on this computer.", "选择 FTP 数据连接方式。设置仅保存在此电脑上。"),
     "transfer_mode": ("Transfer connection mode", "数据连接模式"),
