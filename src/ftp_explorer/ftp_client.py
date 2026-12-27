@@ -5,6 +5,7 @@ from __future__ import annotations
 import ftplib
 import os
 import re
+import ssl
 import tempfile
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
