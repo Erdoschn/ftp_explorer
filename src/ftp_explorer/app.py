@@ -10,7 +10,9 @@ from tkinter import filedialog, messagebox, ttk
 from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
 from .sorting import sort_entries_by
-from .update_checker import check_latest_release, download_and_launch, save_update_snooze
+from .update_checker import (
+    check_latest_release, download_and_launch, download_release_to_desktop, save_update_snooze,
+)
 from .preferences import (
     developer_mode_enabled, passive_mode_enabled, load_preferences, save_preferences,
 )
@@ -89,7 +91,14 @@ class FTPExplorerApp:
         ttk.Checkbutton(frame_content, text=self.tr("developer_mode"), style="Minimal.TCheckbutton",
                         variable=developer_var).pack(anchor="w", pady=(5, 2))
         ttk.Label(frame_content, text=self.tr("developer_mode_hint"), style="Muted.TLabel",
-                  wraplength=390).pack(anchor="w", pady=(0, 18))
+                  wraplength=390).pack(anchor="w", pady=(0, 14))
+
+        update_row = ttk.Frame(frame_content, style="Card.TFrame")
+        update_row.pack(fill="x", pady=(0, 18))
+        self.theme.create_button(
+            update_row, text=self.tr("check_updates"), style="Quiet.TButton",
+            command=lambda: (dialog.destroy(), self._check_updates_async(manual=True)),
+        ).pack(side="left")
 
         buttons = ttk.Frame(frame_content, style="Card.TFrame")
         buttons.pack(fill="x")
@@ -412,8 +421,13 @@ class FTPExplorerApp:
                     self.log(self.tr("update_downloaded", data))
                     if getattr(sys, "frozen", False):
                         self.root.destroy()
+                elif event == "update_saved":
+                    messagebox.showinfo(self.tr("update_title"), self.tr("update_saved", data))
+                elif event == "update_check_none":
+                    messagebox.showinfo(self.tr("update_title"), self.tr("up_to_date"))
                 elif event == "update_check_error":
-                    pass
+                    if result:
+                        messagebox.showerror(self.tr("update_title"), self.tr("update_check_failed", data))
                 elif isinstance(data, FTPSUnavailable):
                     self._offer_plain_ftp_fallback(data)
                 else:
@@ -497,14 +511,16 @@ class FTPExplorerApp:
 
         self._run_async(task, done)
 
-    def _check_updates_async(self):
+    def _check_updates_async(self, manual=False):
         def worker():
             try:
-                release = check_latest_release()
+                release = check_latest_release(force=manual)
                 if release:
                     self.events.put(("update_available", release, None))
+                elif manual:
+                    self.events.put(("update_check_none", None, None))
             except Exception as exc:
-                self.events.put(("update_check_error", exc, None))
+                self.events.put(("update_check_error", exc, manual))
         threading.Thread(target=worker, daemon=True).start()
 
     def _show_update_dialog(self, release):
@@ -536,13 +552,36 @@ class FTPExplorerApp:
             dialog.destroy()
             self._install_update(release)
 
-        self.theme.create_button(buttons, text=self.tr("install_now"), style="Accent.TButton", command=install).pack(side="right", padx=(6, 0))
+        def download_to_desktop():
+            if suppress.get():
+                save_update_snooze()
+            dialog.destroy()
+            self._download_update_to_desktop(release)
+
         self.theme.create_button(buttons, text=self.tr("later"), command=later).pack(side="right")
+        self.theme.create_button(buttons, text=self.tr("install_now"), style="Accent.TButton",
+                                 command=install).pack(side="right", padx=(6, 0))
+        self.theme.create_button(buttons, text=self.tr("download_desktop"),
+                                 command=download_to_desktop).pack(side="left")
         dialog.protocol("WM_DELETE_WINDOW", later)
         dialog.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
+
+    def _download_update_to_desktop(self, release):
+        if not release.get("asset_url"):
+            from .update_checker import open_release_page
+            open_release_page(release["url"])
+            return
+
+        def worker():
+            try:
+                path = download_release_to_desktop(release)
+                self.events.put(("update_saved", path, None))
+            except Exception as exc:
+                self.events.put(("error", exc, None))
+        threading.Thread(target=worker, daemon=True).start()
 
     def _install_update(self, release):
         if not release.get("asset_url"):
