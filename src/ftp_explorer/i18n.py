@@ -88,5 +88,6 @@ TEXT = {
 
 
 def translate(key: str, language: str, *args: object) -> str:
+    """Resolve a translation key and format its optional positional arguments."""
     value = TEXT[key][1 if language == "zh" else 0]
     return value.format(*args) if args else value
