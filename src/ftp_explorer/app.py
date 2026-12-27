@@ -111,10 +111,10 @@ class FTPExplorerApp:
                 self.language_var.set("中文" if next_language == "zh" else "English")
                 self._refresh_language()
 
-        ttk.Button(buttons, text=self.tr("save"), style="Accent.TButton",
-                   command=save).pack(side="right")
-        ttk.Button(buttons, text=self.tr("cancel"), style="Quiet.TButton",
-                   command=dialog.destroy).pack(side="right", padx=(0, 8))
+        self.theme.create_button(buttons, text=self.tr("save"), style="Accent.TButton",
+                                  command=save).pack(side="right")
+        self.theme.create_button(buttons, text=self.tr("cancel"), style="Quiet.TButton",
+                                  command=dialog.destroy).pack(side="right", padx=(0, 8))
         dialog.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
@@ -139,7 +139,7 @@ class FTPExplorerApp:
         self.header_subtitle = ttk.Label(brand, text=self.tr("app_subtitle"),
                                          style="Subtitle.TLabel")
         self.header_subtitle.pack(anchor="w", pady=(2, 0))
-        self.settings_button = ttk.Button(
+        self.settings_button = self.theme.create_button(
             header, text=self.tr("settings"), style="Quiet.TButton",
             command=self.open_settings,
         )
@@ -157,21 +157,21 @@ class FTPExplorerApp:
         connect_row.pack(fill="x")
         self.url_entry = ttk.Entry(connect_row)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
-        self.connect_button = ttk.Button(connect_row, text=self.tr("connect"),
-                                         style="Accent.TButton", command=self.connect)
+        self.connect_button = self.theme.create_button(connect_row, text=self.tr("connect"),
+                                                style="Accent.TButton", command=self.connect)
         self.connect_button.pack(side="left")
-        self.disconnect_button = ttk.Button(connect_row, text=self.tr("disconnect"),
-                                             style="Quiet.TButton", command=self.disconnect)
+        self.disconnect_button = self.theme.create_button(connect_row, text=self.tr("disconnect"),
+                                                    style="Quiet.TButton", command=self.disconnect)
         self.disconnect_button.pack(side="left", padx=(8, 0))
 
         toolbar = ttk.Frame(content)
         toolbar.pack(fill="x", pady=(0, 10))
-        self.up_button = ttk.Button(toolbar, text="↑", width=3, style="Quiet.TButton", command=self.go_up)
+        self.up_button = self.theme.create_button(toolbar, text="↑", width=3, style="Quiet.TButton", command=self.go_up)
         self.up_button.pack(side="left", padx=(0, 5))
-        self.refresh_button = ttk.Button(toolbar, text="↻", width=3, style="Quiet.TButton", command=self.refresh)
+        self.refresh_button = self.theme.create_button(toolbar, text="↻", width=3, style="Quiet.TButton", command=self.refresh)
         self.refresh_button.pack(side="left")
-        self.download_button = ttk.Button(toolbar, text=self.tr("download"),
-                                           style="Accent.TButton", command=self.download)
+        self.download_button = self.theme.create_button(toolbar, text=self.tr("download"),
+                                          style="Accent.TButton", command=self.download)
         self.download_button.pack(side="right")
         self.status = ttk.Label(toolbar, text=self.tr("disconnected"), style="Status.TLabel")
         self.status.pack(side="right", padx=(0, 14))
@@ -510,8 +510,8 @@ class FTPExplorerApp:
             dialog.destroy()
             self._install_update(release)
 
-        ttk.Button(buttons, text=self.tr("install_now"), command=install).pack(side="right", padx=(6, 0))
-        ttk.Button(buttons, text=self.tr("later"), command=later).pack(side="right")
+        self.theme.create_button(buttons, text=self.tr("install_now"), command=install).pack(side="right", padx=(6, 0))
+        self.theme.create_button(buttons, text=self.tr("later"), command=later).pack(side="right")
         dialog.protocol("WM_DELETE_WINDOW", later)
         dialog.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
