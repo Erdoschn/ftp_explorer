@@ -75,7 +75,16 @@ class ThemePack:
         )
         canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
         content = ttk.Frame(outer, style="Card.TFrame")
-        content.pack(fill="both", expand=True, padx=10, pady=8)
+        if isinstance(padding, (tuple, list)):
+            if len(padding) == 2:
+                padx, pady = padding
+            elif len(padding) == 4:
+                padx, pady = (padding[0], padding[2]), (padding[1], padding[3])
+            else:
+                padx = pady = 10
+        else:
+            padx = pady = padding
+        content.pack(fill="both", expand=True, padx=padx, pady=pady)
 
         def redraw(event):
             canvas.delete("card-shape")
