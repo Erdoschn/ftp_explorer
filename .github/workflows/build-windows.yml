@@ -4,6 +4,9 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+concurrency:
+  group: ftp-explorer-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -85,6 +88,12 @@ jobs:
             gh release upload $tag "dist/FTPExplorer.exe" --clobber
           } else {
             gh release create $tag "dist/FTPExplorer.exe" --target "$env:GITHUB_SHA" --title $tag --generate-notes
+            if ($LASTEXITCODE -ne 0) {
+              gh release view $tag *> $null
+              if ($LASTEXITCODE -eq 0) {
+                gh release upload $tag "dist/FTPExplorer.exe" --clobber
+              }
+            }
           }
           if ($LASTEXITCODE -ne 0) {
             throw "Failed to publish the versioned GitHub Release."
