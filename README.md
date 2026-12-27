@@ -14,7 +14,7 @@ A lightweight desktop FTP browser built with Python and Tkinter. The interface u
 - Minimal, customer-oriented interface with an isolated, replaceable theme pack
 - English / 中文 interface
 - Downloads are written to a temporary file and moved into place only after a successful transfer
-- Checks GitHub Releases at startup; choose Install now or Later, with an optional one-week reminder pause.
+- Checks GitHub Releases at startup; choose Install now or Later, with an optional one-week reminder pause.\n- The updater verifies the downloaded executable can initialize Python and import the app before closing the current version; failed replacement restores the previous executable.
 
 ## Download for Windows
 The project publishes one file only: **`FTPExplorer.exe`**. Download it and run it directly; no installer or ZIP wrapper is provided.
@@ -39,7 +39,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplore
 ```
 The executable will be created at `dist/FTPExplorer.exe`. To build the installer, install Inno Setup 6 and run:
 ```powershell
-iscc /DAppVersion=0.2.2 installer/FTPExplorer.iss
+iscc /DAppVersion=0.2.5 installer/FTPExplorer.iss
 ```
 
 ## Privacy and security
