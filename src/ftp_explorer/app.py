@@ -28,6 +28,7 @@ class FTPExplorerApp:
         self.current_path = "/"
         self.connected = False
         self.busy = False
+        self.status_error = False
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
@@ -166,9 +167,11 @@ class FTPExplorerApp:
 
         toolbar = ttk.Frame(content)
         toolbar.pack(fill="x", pady=(0, 10))
-        self.up_button = self.theme.create_button(toolbar, text="↑", width=3, style="Quiet.TButton", command=self.go_up)
-        self.up_button.pack(side="left", padx=(0, 5))
-        self.refresh_button = self.theme.create_button(toolbar, text="↻", width=3, style="Quiet.TButton", command=self.refresh)
+        self.up_button = self.theme.create_icon_button(toolbar, glyph="↑", command=self.go_up,
+                                                       tooltip=self.tr("up"))
+        self.up_button.pack(side="left", padx=(0, 6))
+        self.refresh_button = self.theme.create_icon_button(toolbar, glyph="⟳", command=self.refresh,
+                                                             tooltip=self.tr("refresh"))
         self.refresh_button.pack(side="left")
         self.download_button = self.theme.create_button(toolbar, text=self.tr("download"),
                                           style="Accent.TButton", command=self.download)
@@ -285,18 +288,23 @@ class FTPExplorerApp:
     def _update_status(self):
         if self.busy:
             key = "working"
-            self.status.config(foreground=self.theme.palette["accent"])
+            color = self.theme.palette["accent"]
             if not self.status_spinner.winfo_manager():
-                self.status_spinner.pack(side="left", padx=(9, 0))
+                self.status_spinner.pack(side="left", padx=(10, 0))
                 self.status_spinner.start(12)
         else:
-            key = "connected_plain" if self.connected and not self.secure else (
-                "connected" if self.connected else "disconnected"
-            )
             self.status_spinner.stop()
             self.status_spinner.pack_forget()
-            self.status.config(foreground=self.theme.palette["muted"])
-        self.status.config(text=self.tr("status_prefix", self.tr(key)))
+            if self.status_error:
+                key = "operation_failed"
+                color = self.theme.palette["danger"]
+            elif self.connected:
+                key = "connected_plain" if not self.secure else "connected"
+                color = self.theme.palette["success"]
+            else:
+                key = "disconnected"
+                color = self.theme.palette["muted"]
+        self.status.config(foreground=color, text=self.tr("status_prefix", self.tr(key)))
 
     def _start_download_progress(self):
         self.download_progress.stop()
@@ -367,6 +375,7 @@ class FTPExplorerApp:
             return
         passive = self.passive_var.get()  # Read Tk state only on the UI thread.
         self.busy = True
+        self.status_error = False
         self._update_status()
 
         def worker():
@@ -390,11 +399,13 @@ class FTPExplorerApp:
                 self.busy = False
                 self._update_status()
                 if event == "success":
+                    self.status_error = False
                     try:
                         data(result)
                     except Exception as exc:
                         self.log(self.tr("interface_error", exc))
-                        self.status.config(text=self.tr("operation_failed"))
+                        self.status_error = True
+                        self._update_status()
                 elif event == "update_available":
                     self._show_update_dialog(data)
                 elif event == "update_ready":
@@ -409,7 +420,8 @@ class FTPExplorerApp:
                     self._hide_download_progress()
                     self.connect_button.config(state="normal")
                     self.log(self.tr("error_prefix", data))
-                    self.status.config(text=self.tr("operation_failed"))
+                    self.status_error = True
+                    self._update_status()
         except queue.Empty:
             pass
         self.root.after(100, self._process_events)
