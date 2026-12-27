@@ -99,6 +99,37 @@ def check_latest_release(force=False):
     }
 
 
+CHANGELOG_URL = f"https://raw.githubusercontent.com/{REPO}/main/docs/changelog.json"
+
+
+def fetch_changelog(current_version, latest_version):
+    """Fetch maintained Chinese release notes and return only versions in the upgrade path."""
+    request = urllib.request.Request(CHANGELOG_URL, headers={
+        "Accept": "application/json", "User-Agent": "FTP-Explorer-Updater"
+    })
+    with urllib.request.urlopen(request, timeout=8) as response:
+        final_url = urllib.parse.urlparse(response.geturl())
+        if final_url.scheme != "https" or final_url.netloc.lower() != "raw.githubusercontent.com":
+            raise ValueError("Changelog source redirected outside the approved GitHub host.")
+        payload = json.loads(response.read(500_000).decode("utf-8"))
+    if not isinstance(payload, dict) or not isinstance(payload.get("releases"), list):
+        raise ValueError("Changelog format is invalid.")
+    lower, upper = _version(current_version), _version(latest_version)
+    selected = []
+    for item in payload["releases"]:
+        if not isinstance(item, dict):
+            continue
+        version = item.get("version")
+        title = item.get("title")
+        changes = item.get("changes")
+        if (isinstance(version, str) and STABLE_VERSION.fullmatch(version)
+                and isinstance(title, str) and isinstance(changes, list)
+                and all(isinstance(change, str) for change in changes)
+                and lower < _version(version) <= upper):
+            selected.append({"version": version, "title": title, "changes": changes})
+    return sorted(selected, key=lambda item: _version(item["version"]), reverse=True)
+
+
 def open_release_page(url):
     """Open only HTTPS GitHub release pages in the user's default browser."""
     parsed = urllib.parse.urlparse(url)
