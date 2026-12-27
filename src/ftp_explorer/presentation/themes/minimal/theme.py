@@ -51,12 +51,12 @@ class _CanvasButton(tk.Canvas):
         self.font = tkfont.Font(
             root=parent,
             family="Segoe UI Symbol" if icon_only else ("Segoe UI Semibold" if self.variant == "accent" else "Segoe UI"),
-            size=16 if icon_only else 10,
+            size=18 if icon_only else 11,
         )
-        natural = 36 if icon_only else self.font.measure(text) + 28
+        natural = 40 if icon_only else self.font.measure(text) + 30
         if width and not icon_only:
             natural = max(natural, self.font.measure("M" * width) + 20)
-        height = 36 if icon_only else 38
+        height = 40 if icon_only else 42
         super().__init__(parent, width=natural, height=height, highlightthickness=0,
                          bd=0, relief="flat", background=background or palette["window"],
                          cursor="hand2", takefocus=True)
@@ -119,7 +119,8 @@ class _CanvasButton(tk.Canvas):
             fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
             foreground=self.palette["text"]
         self._shape(1,1,w-1,h-1,_corner_radius(w-2,h-2),fill)
-        if self.icon_only:
+        if self.icon_only or self.variant == "quiet":
+            # A restrained outline keeps light buttons distinct from the warm window.
             self.create_rectangle(1, 1, w-1, h-1, outline=self.palette["border"], width=1)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
@@ -253,22 +254,22 @@ class ThemePack:
     """Visual tokens and ttk styling for the Minimal theme."""
 
     palette = {
-        "window": "#F6F7F9",
-        "surface": "#FFFFFF",
-        "surface_muted": "#F1F3F5",
-        "text": "#20242A",
-        "muted": "#737B86",
-        "border": "#E3E7EC",
+        "window": "#F4EDE3",
+        "surface": "#FFFCF7",
+        "surface_muted": "#EFE6DA",
+        "text": "#29251F",
+        "muted": "#777067",
+        "border": "#DED2C3",
         "accent": "#2864DC",
         "accent_hover": "#1E55C4",
         "accent_pressed": "#1949A8",
         "success": "#23865B",
         "warning": "#B7791F",
         "danger": "#B54747",
-        "row_alt": "#F8FAFC",
-        "selection": "#E8F0FF",
-        "scroll_thumb": "#C9D0D9",
-        "scroll_hover": "#9DA8B6",
+        "row_alt": "#FAF5EE",
+        "selection": "#F3E5D4",
+        "scroll_thumb": "#D1C4B5",
+        "scroll_hover": "#B4A493",
     }
 
     def __init__(self):
@@ -308,15 +309,15 @@ class ThemePack:
             pass
 
         p = self.palette
-        style.configure(".", font=("Segoe UI", 10), foreground=p["text"])
+        style.configure(".", font=("Segoe UI", 11), foreground=p["text"])
         style.configure("TFrame", background=p["window"])
         style.configure("Card.TFrame", background=p["surface"])
         style.configure("CardOuter.TFrame", background=p["window"])
         style.configure("TLabel", background=p["window"], foreground=p["text"])
         style.configure("Card.TLabel", background=p["surface"], foreground=p["text"])
-        style.configure("Title.TLabel", font=("Segoe UI Semibold", 19), background=p["window"])
-        style.configure("Subtitle.TLabel", font=("Segoe UI", 9), background=p["window"], foreground=p["muted"])
-        style.configure("Section.TLabel", font=("Segoe UI Semibold", 11), background=p["surface"])
+        style.configure("Title.TLabel", font=("Segoe UI Semibold", 21), background=p["window"])
+        style.configure("Subtitle.TLabel", font=("Segoe UI", 10), background=p["window"], foreground=p["muted"])
+        style.configure("Section.TLabel", font=("Segoe UI Semibold", 12), background=p["surface"])
         style.configure("Muted.TLabel", background=p["surface"], foreground=p["muted"])
         style.configure("Path.TLabel", background=p["surface"], foreground=p["accent"], font=("Segoe UI", 10))
         # Resolve the installed KaiTi family name because Tk may report its
@@ -328,7 +329,7 @@ class ThemePack:
             "Status.TLabel",
             background=p["window"],
             foreground=p["muted"],
-            font=(status_family, 16, "bold"),
+            font=(status_family, 12, "bold"),
         )
         style.configure("TEntry", padding=(11, 9), fieldbackground=p["surface"], bordercolor=p["border"])
         style.configure("Minimal.TCombobox", padding=(9, 7), fieldbackground=p["surface"],
@@ -369,8 +370,8 @@ class ThemePack:
         style.configure("Minimal.TCheckbutton", background=p["surface"], padding=(4, 5), focuscolor=p["surface"])
         style.map("Minimal.TCheckbutton", background=[("active", p["surface"])])
 
-        style.configure("Treeview", background=p["surface"], fieldbackground=p["surface"], foreground=p["text"], rowheight=36, borderwidth=0, font=("Segoe UI", 10))
-        style.configure("Treeview.Heading", background=p["surface"], foreground=p["muted"], font=("Segoe UI Semibold", 9), relief="flat", padding=(10, 11))
+        style.configure("Treeview", background=p["surface"], fieldbackground=p["surface"], foreground=p["text"], rowheight=40, borderwidth=0, font=("Segoe UI", 11))
+        style.configure("Treeview.Heading", background=p["surface"], foreground=p["muted"], font=("Segoe UI Semibold", 10), relief="flat", padding=(10, 12))
         style.map("Treeview", background=[("selected", p["selection"])], foreground=[("selected", p["text"])])
         style.map("Treeview.Heading", background=[("active", p["surface_muted"])])
         style.configure("Horizontal.TProgressbar", troughcolor=p["surface_muted"], background=p["accent"], bordercolor=p["surface_muted"], lightcolor=p["accent"], darkcolor=p["accent"])
