@@ -55,8 +55,8 @@ def save_developer_mode(enabled):
     os.replace(temporary, SETTINGS)
 
 
-def check_latest_release():
-    if int(_settings().get("update_snoozed_until", 0)) > int(time.time()):
+def check_latest_release(force=False):
+    if not force and int(_settings().get("update_snoozed_until", 0)) > int(time.time()):
         return None
     request = urllib.request.Request(API, headers={
         "Accept": "application/vnd.github+json", "User-Agent": "FTP-Explorer-Updater"
@@ -99,6 +99,73 @@ def open_release_page(url):
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme == "https" and parsed.netloc.lower() == "github.com":
         webbrowser.open(url)
+
+
+def _desktop_directory():
+    if sys.platform == "win32":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            path = ctypes.create_unicode_buffer(32768)
+            result = ctypes.windll.shell32.SHGetFolderPathW(None, 0x10, None, 0, path)
+            if result == 0 and path.value:
+                return Path(path.value)
+        except (AttributeError, OSError):
+            pass
+    return Path.home() / "Desktop"
+
+
+def download_release_to_desktop(release):
+    """Download the verified standalone EXE to the user's Windows Desktop."""
+    version = release.get("version", "")
+    if not STABLE_VERSION.fullmatch(version):
+        raise ValueError("Update version is invalid.")
+    expected = release.get("digest")
+    if not isinstance(expected, str) or not SHA256_DIGEST.fullmatch(expected):
+        raise ValueError("Update has no valid GitHub SHA-256 digest; download was blocked.")
+    url = release.get("asset_url") or ""
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme != "https" or parsed.netloc.lower() not in ASSET_HOSTS:
+        raise ValueError("Update URL is not an approved HTTPS GitHub release asset.")
+
+    desktop = _desktop_directory()
+    desktop.mkdir(parents=True, exist_ok=True)
+    target = desktop / f"FTPExplorer-{version}.exe"
+    import tempfile
+    fd, temporary = tempfile.mkstemp(prefix="FTPExplorer-update-", suffix=".part", dir=desktop)
+    os.close(fd)
+    digest = hashlib.sha256()
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "FTP-Explorer-Updater"})
+        with urllib.request.urlopen(request, timeout=30) as response, open(temporary, "wb") as out:
+            final = urllib.parse.urlparse(response.geturl())
+            if final.scheme != "https" or final.netloc.lower() not in ASSET_HOSTS:
+                raise ValueError("Update redirected outside approved GitHub HTTPS hosts.")
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > MAX_UPDATE_BYTES:
+                raise ValueError("Update exceeds the maximum permitted download size.")
+            total = 0
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > MAX_UPDATE_BYTES:
+                    raise ValueError("Update exceeds the maximum permitted download size.")
+                digest.update(chunk)
+                out.write(chunk)
+
+        _, _, expected_hex = expected.partition(":")
+        if digest.hexdigest().lower() != expected_hex.lower():
+            raise ValueError("Update failed SHA-256 integrity verification.")
+        os.replace(temporary, target)
+        return str(target)
+    except Exception:
+        try:
+            os.remove(temporary)
+        except OSError:
+            pass
+        raise
 
 
 def download_and_launch(release):
