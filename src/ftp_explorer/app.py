@@ -20,6 +20,8 @@ from .presentation.theme_loader import load_theme
 
 
 class FTPExplorerApp:
+    """Coordinate Tkinter views, serialized FTP work, and asynchronous update events."""
+
     def __init__(self, root: tk.Tk):
         self.root = root
         self.language = load_preferences().get("language", "en")
@@ -380,6 +382,7 @@ class FTPExplorerApp:
         self.log_text.configure(state="disabled")
 
     def _run_async(self, task, callback, with_progress=False):
+        """Run one FTP operation off the UI thread and return results through the event queue."""
         if self.busy:
             return
         passive = self.passive_var.get()  # Read Tk state only on the UI thread.
@@ -399,14 +402,21 @@ class FTPExplorerApp:
         threading.Thread(target=worker, daemon=True).start()
 
     def _process_events(self):
+        """Apply worker results on Tk's main thread; workers never mutate widgets.
+
+        Only FTP task completion events may clear the FTP busy flag. Update checks
+        and update downloads are independent background tasks and must not unlock
+        the FTP controls while an FTP operation is still running.
+        """
         try:
             while True:
                 event, data, result = self.events.get_nowait()
                 if event == "progress":
                     self._update_download_progress(*data)
                     continue
-                self.busy = False
-                self._update_status()
+                if event in {"success", "error"}:
+                    self.busy = False
+                    self._update_status()
                 if event == "success":
                     self.status_error = False
                     try:
@@ -428,6 +438,8 @@ class FTPExplorerApp:
                 elif event == "update_check_error":
                     if result:
                         messagebox.showerror(self.tr("update_title"), self.tr("update_check_failed", data))
+                elif event == "update_error":
+                    messagebox.showerror(self.tr("update_title"), str(data))
                 elif isinstance(data, FTPSUnavailable):
                     self._offer_plain_ftp_fallback(data)
                 else:
@@ -580,7 +592,7 @@ class FTPExplorerApp:
                 path = download_release_to_desktop(release)
                 self.events.put(("update_saved", path, None))
             except Exception as exc:
-                self.events.put(("error", exc, None))
+                self.events.put(("update_error", exc, None))
         threading.Thread(target=worker, daemon=True).start()
 
     def _install_update(self, release):
@@ -595,10 +607,8 @@ class FTPExplorerApp:
                 path = download_and_launch(release)
                 self.events.put(("update_ready", path, None))
             except Exception as exc:
-                self.events.put(("error", exc, None))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _show_entries(self, entries):
+                self.events.put(("update_error", exc, None))
+        threading.Thread(target=worker, daemon=True).start()(self, entries):
         self.entries = list(entries)
         self.sort_column = None
         self.sort_ascending = True
