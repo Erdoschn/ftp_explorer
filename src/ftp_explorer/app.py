@@ -251,7 +251,7 @@ class FTPExplorerApp:
 
     def _update_download_progress(self, transferred, total):
         if not self.progress_frame.winfo_manager():
-            self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_label.master)
+            self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
         if total and total > 0:
             self.download_progress.stop()
             self.download_progress.configure(mode="determinate", maximum=100)
@@ -509,7 +509,6 @@ class FTPExplorerApp:
             self.sort_column = column
             self.sort_ascending = True
         ordered = sort_entries_by(self.entries, column, ascending=self.sort_ascending)
-        self.entries = ordered
         self._render_entries(ordered)
         self._update_sort_headings()
         direction = "ascending" if self.sort_ascending else "descending"
