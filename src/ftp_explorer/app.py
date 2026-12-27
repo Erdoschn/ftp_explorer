@@ -608,7 +608,10 @@ class FTPExplorerApp:
                 self.events.put(("update_ready", path, None))
             except Exception as exc:
                 self.events.put(("update_error", exc, None))
-        threading.Thread(target=worker, daemon=True).start()(self, entries):
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_entries(self, entries):
+        """Reset sorting and render a newly loaded directory listing."""
         self.entries = list(entries)
         self.sort_column = None
         self.sort_ascending = True
