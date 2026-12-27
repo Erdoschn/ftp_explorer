@@ -1,12 +1,26 @@
 import hashlib
 import json
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from ftp_explorer import update_checker
 
 
 class UpdateCheckerSecurityTests(unittest.TestCase):
+    def test_developer_mode_preference_is_persisted_without_overwriting_other_settings(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch.object(update_checker, "ROOT", root), patch.object(update_checker, "SETTINGS", root / "settings.json"):
+                update_checker.save_update_snooze()
+                update_checker.save_developer_mode(True)
+                self.assertTrue(update_checker.developer_mode_enabled())
+                data = json.loads((root / "settings.json").read_text(encoding="utf-8"))
+                self.assertIn("update_snoozed_until", data)
+                update_checker.save_developer_mode(False)
+                self.assertFalse(update_checker.developer_mode_enabled())
+
     def test_version_parser_rejects_path_like_tags(self):
         self.assertEqual(update_checker._version("0.3.0"), (0, 3, 0))
         self.assertEqual(update_checker._version("../../evil"), (0,))
