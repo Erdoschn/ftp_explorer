@@ -239,10 +239,10 @@ class FTPExplorerApp:
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
         # All four heading separators are draggable; minimums preserve readability.
         # Keep the filename column compact; let the date column absorb spare width.
-        self.tree.column("name", width=300, minwidth=130, anchor="w", stretch=False)
+        self.tree.column("name", width=280, minwidth=130, anchor="w", stretch=True)
         self.tree.column("type", width=140, minwidth=100, anchor="w", stretch=False)
         self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
-        self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=True)
+        self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=False)
         self._restore_column_widths()
         self.tree.bind("<ButtonRelease-1>", self._save_column_widths, add="+")
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
