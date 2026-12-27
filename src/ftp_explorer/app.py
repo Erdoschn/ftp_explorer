@@ -185,16 +185,20 @@ class FTPExplorerApp:
         self.url_label.pack(anchor="w", pady=(0, 5))
         connect_row = ttk.Frame(connection_content, style="Card.TFrame")
         connect_row.pack(fill="x")
-        self.url_entry = ttk.Entry(connect_row, width=40)
-        # Keep the address field at a stable character width; status/buttons must not
-        # cause it to jump as their labels or progress indicators change.
+        self.url_entry = ttk.Entry(connect_row, width=80)
+        # Keep the address field at a stable 80-character width.
         self.url_entry.pack(side="left", padx=(0, 12))
         self.url_entry.insert(0, "ftps://")
         self.url_entry.configure(foreground=self.theme.palette["muted"])
         self.url_entry.bind("<FocusIn>", self._activate_url_entry)
         self.url_entry.bind("<FocusOut>", self._normalize_url_entry)
         self.url_entry.bind("<KeyRelease>", self._mark_url_entry_edited)
-        self.status_frame = ttk.Frame(connect_row, style="Card.TFrame")
+
+        # Anchor the status and connection controls to the right edge as one group.
+        # Packing the children left-to-right preserves their existing relative order.
+        connection_actions = ttk.Frame(connect_row, style="Card.TFrame")
+        connection_actions.pack(side="right")
+        self.status_frame = ttk.Frame(connection_actions, style="Card.TFrame")
         self.status_frame.pack(side="left", padx=(0, 12))
         self.status_indicator = tk.Canvas(self.status_frame, width=14, height=14,
             highlightthickness=0, bd=0, background=self.theme.palette["surface"])
@@ -205,10 +209,10 @@ class FTPExplorerApp:
         self.status_warning.pack(side="left")
         self.status_spinner = ttk.Progressbar(self.status_frame, mode="indeterminate",
             length=42, style="Horizontal.TProgressbar")
-        self.connect_button = self.theme.create_button(connect_row, text=self.tr("connect"),
+        self.connect_button = self.theme.create_button(connection_actions, text=self.tr("connect"),
                                                 style="Accent.TButton", command=self.connect)
         self.connect_button.pack(side="left")
-        self.disconnect_button = self.theme.create_button(connect_row, text=self.tr("disconnect"),
+        self.disconnect_button = self.theme.create_button(connection_actions, text=self.tr("disconnect"),
                                                     style="Quiet.TButton", command=self.disconnect)
         self.disconnect_button.pack(side="left", padx=(8, 0))
 
