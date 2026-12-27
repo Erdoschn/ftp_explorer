@@ -13,6 +13,26 @@ def _corner_radius(width, height):
     return min(MAX_CORNER_RADIUS, max(0.0, min(width, height)) / 8)
 
 
+def _resolve_kaiti_family(available_families):
+    """Return the installed KaiTi family name, tolerating Windows font aliases.
+
+    Tk reports font family names differently across Windows language settings.
+    Prefer the actual installed KaiTi name instead of relying on a hard-coded
+    spelling that may silently fall back to the default UI font.
+    """
+    installed = {str(name).casefold(): str(name) for name in available_families}
+    for alias in ("KaiTi", "楷体", "KaiTi_GB2312"):
+        match = installed.get(alias.casefold())
+        if match:
+            return match
+    # Preserve a readable status label on systems where KaiTi is not installed.
+    for fallback in ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI"):
+        match = installed.get(fallback.casefold())
+        if match:
+            return match
+    return "KaiTi"
+
+
 class _CanvasButton(tk.Canvas):
     """Flat custom button whose corner radius scales with its shortest side."""
 
@@ -298,9 +318,17 @@ class ThemePack:
         style.configure("Section.TLabel", font=("Segoe UI Semibold", 11), background=p["surface"])
         style.configure("Muted.TLabel", background=p["surface"], foreground=p["muted"])
         style.configure("Path.TLabel", background=p["surface"], foreground=p["accent"], font=("Segoe UI", 10))
-        # Keep connection state visually distinct using the Windows KaiTi typeface.
-        # Tk falls back to a system font if KaiTi is unavailable.
-        style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("KaiTi", 14, "bold"))
+        # Resolve the installed KaiTi family name because Tk may report its
+        # English or localized name depending on the Windows display language.
+        # The larger bold status typeface keeps connection state easy to scan.
+        import tkinter.font as tkfont
+        status_family = _resolve_kaiti_family(tkfont.families(root))
+        style.configure(
+            "Status.TLabel",
+            background=p["window"],
+            foreground=p["muted"],
+            font=(status_family, 16, "bold"),
+        )
         style.configure("TEntry", padding=(11, 9), fieldbackground=p["surface"], bordercolor=p["border"])
         style.configure("Minimal.TCombobox", padding=(9, 7), fieldbackground=p["surface"],
                         background=p["surface_muted"], bordercolor=p["border"], arrowcolor=p["muted"])
