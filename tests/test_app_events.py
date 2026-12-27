@@ -39,10 +39,6 @@ class AppEventOwnershipTests(unittest.TestCase):
         app._update_status.assert_not_called()
         _showerror.assert_called_once()
 
-
-if __name__ == "__main__":
-    unittest.main()
-
 class ReleaseVersionMetadataTests(unittest.TestCase):
     """The runtime package, build metadata, and installer must agree on version."""
 
