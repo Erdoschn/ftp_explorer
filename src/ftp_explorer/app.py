@@ -10,11 +10,10 @@ from tkinter import filedialog, messagebox, ttk
 from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
 from .sorting import sort_entries
-from .update_checker import (
-    check_latest_release, developer_mode_enabled, download_and_launch,
-    save_developer_mode, save_update_snooze,
+from .update_checker import check_latest_release, download_and_launch, save_update_snooze
+from .preferences import (
+    developer_mode_enabled, passive_mode_enabled, save_preferences,
 )
-from .preferences import passive_mode_enabled, save_preferences
 from .presentation.theme_loader import load_theme
 
 
