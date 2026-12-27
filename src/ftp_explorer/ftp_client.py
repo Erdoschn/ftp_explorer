@@ -10,6 +10,10 @@ from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
 
+class FTPSUnavailable(RuntimeError):
+    """Server explicitly rejected AUTH TLS; safe to offer a user-confirmed fallback."""
+
+
 @dataclass(frozen=True)
 class FTPSettings:
     host: str
@@ -21,8 +25,8 @@ class FTPSettings:
 
 def parse_ftp_url(raw_url: str) -> FTPSettings:
     parsed = urlsplit(raw_url.strip())
-    if parsed.scheme.lower() != "ftp":
-        raise ValueError("URL must start with ftp://")
+    if parsed.scheme.lower() not in ("ftp", "ftps"):
+        raise ValueError("URL must start with ftp:// or ftps://")
     if not parsed.hostname:
         raise ValueError("Missing FTP hostname")
     try:
@@ -86,17 +90,31 @@ def parse_list_line(line: str) -> dict | None:
 
 
 class FTPClient:
-    def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20):
+    def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20, secure: bool = True):
         self.settings = settings
         self.passive = passive
         self.timeout = timeout
-        self.ftp: ftplib.FTP | None = None
+        self.secure = secure
+        self.ftp: ftplib.FTP | ftplib.FTP_TLS | None = None
 
     def connect(self) -> None:
-        ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
+        if self.secure:
+            ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
+        else:
+            ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
         try:
             ftp.connect(self.settings.host, self.settings.port)
+            if self.secure:
+                try:
+                    ftp.auth()
+                except ftplib.error_perm as exc:
+                    # Only explicit "AUTH TLS unsupported" responses may trigger a downgrade prompt.
+                    if str(exc)[:3] in {"500", "502", "504"}:
+                        raise FTPSUnavailable(str(exc)) from exc
+                    raise
             ftp.login(self.settings.username, self.settings.password)
+            if self.secure:
+                ftp.prot_p()
             ftp.set_pasv(self.passive)
         except Exception:
             ftp.close()
