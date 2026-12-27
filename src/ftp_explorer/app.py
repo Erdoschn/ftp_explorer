@@ -73,7 +73,7 @@ class FTPExplorerApp:
 
         ttk.Label(frame_content, text=self.tr("advanced_settings"), style="Section.TLabel").pack(anchor="w")
         developer_var = tk.BooleanVar(value=self.developer_mode)
-        ttk.Checkbutton(frame_content, text=self.tr("developer_mode"),
+        ttk.Checkbutton(frame_content, text=self.tr("developer_mode"), style="Minimal.TCheckbutton",
                         variable=developer_var).pack(anchor="w", pady=(5, 2))
         ttk.Label(frame_content, text=self.tr("developer_mode_hint"), style="Muted.TLabel",
                   wraplength=390).pack(anchor="w", pady=(0, 18))
@@ -201,7 +201,7 @@ class FTPExplorerApp:
         self.tree.column("type", width=110, minwidth=90, anchor="w", stretch=False)
         self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
         self.tree.column("modified", width=180, minwidth=150, anchor="w", stretch=False)
-        scrollbar = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview)
+        scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
         self.tree.configure(yscrollcommand=scrollbar.set)
         self.tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
