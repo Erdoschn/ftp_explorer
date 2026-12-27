@@ -169,6 +169,11 @@ class FTPExplorerApp:
         connect_row.pack(fill="x")
         self.url_entry = ttk.Entry(connect_row)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
+        self.url_entry.insert(0, "ftps://")
+        self.url_entry.configure(foreground=self.theme.palette["muted"])
+        self.url_entry.bind("<FocusIn>", self._activate_url_entry)
+        self.url_entry.bind("<FocusOut>", self._normalize_url_entry)
+        self.url_entry.bind("<KeyRelease>", self._mark_url_entry_edited)
         self.connect_button = self.theme.create_button(connect_row, text=self.tr("connect"),
                                                 style="Accent.TButton", command=self.connect)
         self.connect_button.pack(side="left")
@@ -260,6 +265,25 @@ class FTPExplorerApp:
         )
         self.log_text.pack(fill="both", expand=True, pady=(6, 0))
         self._set_log_visibility()
+
+    def _activate_url_entry(self, event=None):
+        """Place the caret after the FTPS prefix and switch to normal input color."""
+        self.url_entry.configure(foreground=self.theme.palette["text"])
+        if self.url_entry.get() == "ftps://":
+            self.url_entry.icursor("end")
+
+    def _mark_url_entry_edited(self, event=None):
+        """Keep typed server text readable after the muted protocol hint is activated."""
+        self.url_entry.configure(foreground=self.theme.palette["text"])
+
+    def _normalize_url_entry(self, event=None):
+        """Add the secure default scheme when the user enters a bare hostname."""
+        value = self.url_entry.get().strip()
+        if value and not value.lower().startswith(("ftp://", "ftps://")):
+            value = "ftps://" + value.lstrip("/")
+            self.url_entry.delete(0, "end")
+            self.url_entry.insert(0, value)
+        self.url_entry.configure(foreground=self.theme.palette["text"])
 
     def change_language(self, event=None):
         # Compatibility hook; language is now changed from Settings.
@@ -460,6 +484,10 @@ class FTPExplorerApp:
                         self._update_status()
                 elif event == "update_available":
                     self._show_update_dialog(data)
+                elif event == "changelog_loaded":
+                    dialog, changelog, current, latest = data
+                    if dialog.winfo_exists():
+                        self._populate_changelog_page(dialog, changelog, current, latest)
                 elif event == "update_ready":
                     self._close_update_progress()
                     self.log(self.tr("update_downloaded", data))
@@ -494,6 +522,8 @@ class FTPExplorerApp:
         return FTPClient(self.settings, passive=passive, secure=self.secure)
 
     def connect(self):
+        # Normalize the address before parsing so a bare hostname is accepted.
+        self._normalize_url_entry()
         try:
             self.settings = parse_ftp_url(self.url_entry.get())
         except Exception as exc:
@@ -581,8 +611,15 @@ class FTPExplorerApp:
         frame.pack(fill="both", expand=True)
         ttk.Label(frame, text=self.tr("update_available", release["version"]),
                   wraplength=360).pack(anchor="w", pady=(0, 10))
-        ttk.Label(frame, text=release.get("notes", "")[:500],
-                  wraplength=360).pack(anchor="w", pady=(0, 12))
+        top_row = ttk.Frame(frame)
+        top_row.pack(fill="x", pady=(0, 12))
+        ttk.Label(top_row, text=self.tr("update_dialog_hint"),
+                  style="Muted.TLabel").pack(side="left", anchor="w")
+        self.theme.create_button(
+            top_row, text=self.tr("release_notes"),
+            style="Quiet.TButton",
+            command=lambda: self._open_changelog_page(release["version"]),
+        ).pack(side="right")
         suppress = tk.BooleanVar(value=False)
         ttk.Checkbutton(frame, text=self.tr("dont_remind_week"),
                         variable=suppress, style="Minimal.TCheckbutton").pack(anchor="w", pady=(0, 12))
@@ -616,6 +653,87 @@ class FTPExplorerApp:
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
+
+    def _open_changelog_page(self, latest_version):
+        """Open a dedicated, scrollable page with Chinese notes for all intervening releases."""
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.tr("release_notes"))
+        dialog.transient(self.root)
+        dialog.geometry("780x520")
+        dialog.minsize(620, 400)
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=self.tr("changelog_title"), style="Section.TLabel").pack(anchor="w")
+        hint = ttk.Label(frame, text=self.tr("changelog_loading"), style="Muted.TLabel")
+        hint.pack(anchor="w", pady=(4, 12))
+        body = ttk.Frame(frame)
+        body.pack(fill="both", expand=True)
+        dialog.changelog_hint = hint
+        dialog.changelog_body = body
+
+        def worker():
+            try:
+                from .update_checker import fetch_changelog
+                entries = fetch_changelog(__version__, latest_version)
+                self.events.put(("changelog_loaded", (dialog, entries, __version__, latest_version), None))
+            except Exception as exc:
+                self.events.put(("changelog_loaded", (dialog, {"error": str(exc)}, __version__, latest_version), None))
+        from . import __version__
+        threading.Thread(target=worker, daemon=True).start()
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{x}+{y}")
+
+    def _populate_changelog_page(self, dialog, entries, current_version, latest_version):
+        """Render version navigation on the left and the selected release details on the right."""
+        dialog.changelog_hint.config(
+            text=self.tr("changelog_range", current_version, latest_version)
+        )
+        body = dialog.changelog_body
+        for child in body.winfo_children():
+            child.destroy()
+        if isinstance(entries, dict) and entries.get("error"):
+            ttk.Label(body, text=self.tr("changelog_failed", entries["error"]),
+                      wraplength=680).pack(anchor="w")
+            return
+        if not entries:
+            ttk.Label(body, text=self.tr("changelog_empty")).pack(anchor="w")
+            return
+        left = ttk.Frame(body, width=150)
+        left.pack(side="left", fill="y", padx=(0, 12))
+        left.pack_propagate(False)
+        ttk.Label(left, text=self.tr("changelog_versions"), style="Section.TLabel").pack(anchor="w", pady=(0, 6))
+        version_list = tk.Listbox(left, exportselection=False, activestyle="none",
+                                  borderwidth=0, highlightthickness=0)
+        version_list.pack(fill="both", expand=True)
+        right = ttk.Frame(body)
+        right.pack(side="left", fill="both", expand=True)
+        title = ttk.Label(right, text="", style="Section.TLabel")
+        title.pack(anchor="w", pady=(0, 8))
+        details = tk.Text(right, wrap="word", relief="flat", borderwidth=0,
+                          padx=12, pady=10, font=("Microsoft YaHei UI", 10))
+        details.pack(fill="both", expand=True)
+        scrollbar = ttk.Scrollbar(right, orient="vertical", command=details.yview)
+        details.configure(yscrollcommand=scrollbar.set)
+        scrollbar.pack(side="right", fill="y")
+        details.configure(state="disabled")
+        for item in entries:
+            version_list.insert("end", item["version"])
+        def show_selected(event=None):
+            selection = version_list.curselection()
+            if not selection:
+                return
+            item = entries[selection[0]]
+            title.config(text=f'{item["version"]}  ·  {item["title"]}')
+            details.configure(state="normal")
+            details.delete("1.0", "end")
+            for change in item["changes"]:
+                details.insert("end", "• " + change + "\n\n")
+            details.configure(state="disabled")
+        version_list.bind("<<ListboxSelect>>", show_selected)
+        version_list.selection_set(0)
+        show_selected()
 
     def _show_update_progress(self, version):
         """Show download state in a dedicated window without blocking Tk's event loop."""
