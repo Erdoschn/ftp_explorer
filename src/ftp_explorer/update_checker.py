@@ -235,16 +235,48 @@ def download_and_launch(release, progress_callback=None):
 
         os.replace(temporary, target)
         if sys.platform == "win32":
+            # The helper first runs the downloaded EXE in a self-test mode.
+            # The current app stays open until that test proves Python can start.
             helper = folder / "apply_update.ps1"
+            status_file = folder / f"update-{os.getpid()}.status"
+            try:
+                status_file.unlink()
+            except FileNotFoundError:
+                pass
             helper.write_text(
-                "param([int]$ProcessId, [string]$DownloadedExe, [string]$InstalledExe)\n"
+                "param([int]$ProcessId, [string]$DownloadedExe, [string]$InstalledExe, [string]$StatusFile)\n"
                 "$ErrorActionPreference = 'Stop'\n"
+                "$backup = $InstalledExe + '.rollback'\n"
                 "try {\n"
+                "  # Preflight the exact downloaded binary before closing the running app.\n"
+                "  $test = Start-Process -FilePath $DownloadedExe -ArgumentList @('--update-self-test') -PassThru\n"
+                "  if (-not $test.WaitForExit(15000)) {\n"
+                "    Stop-Process -Id $test.Id -Force -ErrorAction SilentlyContinue\n"
+                "    throw 'The downloaded application did not complete its startup self-test within 15 seconds.'\n"
+                "  }\n"
+                "  if ($test.ExitCode -ne 0) { throw ('The downloaded application failed its startup self-test (exit code ' + $test.ExitCode + ').') }\n"
+                "  Set-Content -LiteralPath $StatusFile -Value 'ready' -Encoding ASCII\n"
+                "  # The old app exits only after Python receives the ready signal.\n"
                 "  Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue\n"
-                "  Start-Sleep -Milliseconds 700\n"
+                "  Start-Sleep -Milliseconds 500\n"
+                "  Copy-Item -LiteralPath $InstalledExe -Destination $backup -Force\n"
                 "  Copy-Item -LiteralPath $DownloadedExe -Destination $InstalledExe -Force\n"
-                "  Start-Process -FilePath $InstalledExe\n"
-                "} catch { Start-Process -FilePath $DownloadedExe }\n",
+                "  $app = Start-Process -FilePath $InstalledExe -PassThru\n"
+                "  Start-Sleep -Seconds 8\n"
+                "  $app.Refresh()\n"
+                "  if ($app.HasExited) { throw ('The updated application exited during startup (exit code ' + $app.ExitCode + ').') }\n"
+                "  Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue\n"
+                "} catch {\n"
+                "  $message = $_.Exception.Message\n"
+                "  if (Test-Path -LiteralPath $backup) {\n"
+                "    Copy-Item -LiteralPath $backup -Destination $InstalledExe -Force\n"
+                "    Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue\n"
+                "    Start-Process -FilePath $InstalledExe\n"
+                "  }\n"
+                "  if (-not (Test-Path -LiteralPath $StatusFile)) { Set-Content -LiteralPath $StatusFile -Value ('failed: ' + $message) -Encoding UTF8 }\n"
+                "  Add-Type -AssemblyName PresentationFramework\n"
+                "  [System.Windows.MessageBox]::Show($message, 'FTP Explorer Update', 'OK', 'Error') | Out-Null\n"
+                "}\n",
                 encoding="utf-8",
             )
             flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -252,7 +284,20 @@ def download_and_launch(release, progress_callback=None):
                 "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
                 "-File", str(helper), "-ProcessId", str(os.getpid()),
                 "-DownloadedExe", str(target), "-InstalledExe", sys.executable,
+                "-StatusFile", str(status_file),
             ], close_fds=True, creationflags=flags)
+            # Do not signal the UI to close until the downloaded executable has
+            # demonstrably loaded Python and imported the application modules.
+            deadline = time.monotonic() + 25
+            while time.monotonic() < deadline:
+                if status_file.exists():
+                    status = status_file.read_text(encoding="utf-8", errors="replace").strip()
+                    if status == "ready":
+                        return str(target)
+                    if status.startswith("failed:"):
+                        raise RuntimeError(status.partition(":")[2].strip())
+                time.sleep(0.2)
+            raise RuntimeError("The updater did not confirm that the downloaded application passed its startup self-test. The current version was left running.")
         else:
             subprocess.Popen([str(target)], close_fds=True)
         return str(target)
