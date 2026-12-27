@@ -80,7 +80,7 @@ class _CanvasButton(tk.Canvas):
 
     config = configure
 
-    def _shape(self, x1, y1, x2, y2, radius, fill):
+    def _shape(self, x1, y1, x2, y2, radius, fill, outline=""):
         r = min(_corner_radius(x2-x1, y2-y1), (x2-x1)/2, (y2-y1)/2)
         k = 0.55228475
         points = [x1+r, y1, x2-r, y1]
@@ -98,7 +98,7 @@ class _CanvasButton(tk.Canvas):
             if p3 == curves[0][3]: points.extend((x2,y2-r))
             elif p3 == curves[1][3]: points.extend((x1+r,y2))
             elif p3 == curves[2][3]: points.extend((x1,y1+r))
-        self.create_polygon(points, smooth=False, fill=fill, outline="")
+        self.create_polygon(points, smooth=False, fill=fill, outline=outline, width=1 if outline else 0)
 
     def _draw(self, event=None):
         self.delete("all")
@@ -118,10 +118,10 @@ class _CanvasButton(tk.Canvas):
         else:
             fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
             foreground=self.palette["text"]
-        self._shape(1,1,w-1,h-1,_corner_radius(w-2,h-2),fill)
-        if self.icon_only or self.variant == "quiet":
-            # A restrained outline keeps light buttons distinct from the warm window.
-            self.create_rectangle(1, 1, w-1, h-1, outline=self.palette["border"], width=1)
+        # Draw the border on the same rounded path as the fill; a rectangular
+        # outline would leave sharp corners around an otherwise rounded button.
+        outline = self.palette["border"] if self.icon_only or self.variant == "quiet" else ""
+        self._shape(1, 1, w - 1, h - 1, _corner_radius(w - 2, h - 2), fill, outline)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
     def _enter(self, event):
@@ -369,6 +369,32 @@ class ThemePack:
         ])
         style.configure("Minimal.TCheckbutton", background=p["surface"], padding=(4, 5), focuscolor=p["surface"])
         style.map("Minimal.TCheckbutton", background=[("active", p["surface"])])
+
+        # Update dialogs sit directly on the warm window surface, not a white card.
+        update_checkbox_images = {
+            "unchecked": self._checkbox_image(p["window"], p["border"]),
+            "checked": self._checkbox_image(p["accent"], p["accent"], checked=True),
+            "hover": self._checkbox_image(p["window"], p["accent"]),
+            "disabled": self._checkbox_image(p["surface_muted"], p["border"]),
+        }
+        self._images.update({f"update_{key}": image for key, image in update_checkbox_images.items()})
+        style.element_create(
+            "Update.Checkbutton.indicator", "image", self._images["update_unchecked"],
+            ("selected", self._images["update_checked"]),
+            ("active", self._images["update_hover"]),
+            ("disabled", self._images["update_disabled"]),
+        )
+        style.layout("Update.TCheckbutton", [
+            ("Checkbutton.padding", {"sticky": "nswe", "children": [
+                ("Update.Checkbutton.indicator", {"side": "left", "sticky": ""}),
+                ("Checkbutton.focus", {"side": "left", "sticky": "", "children": [
+                    ("Checkbutton.label", {"sticky": "nswe"})
+                ]}),
+            ]}),
+        ])
+        style.configure("Update.TCheckbutton", background=p["window"], padding=(4, 5),
+                        focuscolor=p["window"])
+        style.map("Update.TCheckbutton", background=[("active", p["window"])])
 
         style.configure("Treeview", background=p["surface"], fieldbackground=p["surface"], foreground=p["text"], rowheight=40, borderwidth=0, font=("Segoe UI", 11))
         style.configure("Treeview.Heading", background=p["surface"], foreground=p["muted"], font=("Segoe UI Semibold", 10), relief="flat", padding=(10, 12))
