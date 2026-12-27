@@ -105,8 +105,8 @@ def download_and_launch(release):
             # Wait for the running app to exit, replace its executable, then restart it.
             helper = folder / "apply_update.ps1"
             helper.write_text(
-                "$ErrorActionPreference = 'Stop'\n"
                 "param([int]$ProcessId, [string]$DownloadedExe, [string]$InstalledExe)\n"
+                "$ErrorActionPreference = 'Stop'\n"
                 "try {\n"
                 "  Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue\n"
                 "  Start-Sleep -Milliseconds 700\n"
