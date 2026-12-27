@@ -1,4 +1,4 @@
-"""Remote file date parsing and stable Modified-column sorting."""
+"""Sorting helpers for remote directory listings."""
 
 from __future__ import annotations
 
@@ -29,8 +29,6 @@ def parse_modified(value: object) -> float | None:
     for fmt in ("%b %d %H:%M", "%b  %d %H:%M"):
         try:
             parsed = datetime.strptime(f"{text} {now.year}", fmt + " %Y")
-            # Unix LIST omits the year. If the inferred date is in the future,
-            # it most likely belongs to the previous year.
             if parsed > now:
                 parsed = parsed.replace(year=now.year - 1)
             return parsed.timestamp()
@@ -48,15 +46,48 @@ def parse_modified(value: object) -> float | None:
         return None
 
 
-def sort_entries(entries: Iterable[dict], newest_first: bool = True) -> list[dict]:
-    """Sort known dates and keep entries with unknown dates at the end."""
-    known: list[tuple[float, int, dict]] = []
+def parse_size(value: object) -> float | None:
+    """Parse a byte count or a human-readable size; return None if unavailable."""
+    if value is None or str(value).strip() == "":
+        return None
+    match = re.fullmatch(
+        r"\s*([0-9][0-9,]*(?:\.\d+)?)\s*(B|KB|KIB|MB|MIB|GB|GIB|TB|TIB)?\s*",
+        str(value),
+        re.IGNORECASE,
+    )
+    if not match:
+        return None
+    amount = float(match.group(1).replace(",", ""))
+    unit = (match.group(2) or "B").upper()
+    power = {"B": 0, "KB": 1, "KIB": 1, "MB": 2, "MIB": 2,
+             "GB": 3, "GIB": 3, "TB": 4, "TIB": 4}[unit]
+    return amount * (1024 ** power)
+
+
+def sort_entries_by(entries: Iterable[dict], column: str, ascending: bool = True) -> list[dict]:
+    """Sort by a visible file-list column; unavailable values always stay last."""
+    if column not in {"name", "type", "size", "modified"}:
+        raise ValueError(f"Unsupported sort column: {column}")
+
+    known: list[tuple[object, int, dict]] = []
     unknown: list[tuple[int, dict]] = []
     for index, item in enumerate(entries):
-        timestamp = parse_modified(item.get("modified", ""))
-        if timestamp is None:
+        raw = item.get(column, "")
+        if column == "modified":
+            key = parse_modified(raw)
+        elif column == "size":
+            key = parse_size(raw)
+        else:
+            key = str(raw or "").casefold().strip() or None
+        if key is None:
             unknown.append((index, item))
         else:
-            known.append((timestamp, index, item))
-    known.sort(key=lambda row: row[0], reverse=newest_first)
+            known.append((key, index, item))
+
+    known.sort(key=lambda row: row[0], reverse=not ascending)
     return [row[2] for row in known] + [row[1] for row in unknown]
+
+
+def sort_entries(entries: Iterable[dict], newest_first: bool = True) -> list[dict]:
+    """Backward-compatible Modified-column sorting helper."""
+    return sort_entries_by(entries, "modified", ascending=not newest_first)
