@@ -274,9 +274,13 @@ def download_and_launch(release, progress_callback=None):
                 "  }\n"
                 "  $oldProcess = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue\n"
                 "  if (-not $oldProcess -and (Test-Path -LiteralPath $InstalledExe)) { Start-Process -FilePath $InstalledExe }\n"
-                "  if (-not (Test-Path -LiteralPath $StatusFile)) { Set-Content -LiteralPath $StatusFile -Value ('failed: ' + $message) -Encoding UTF8 }\n"
-                "  Add-Type -AssemblyName PresentationFramework\n"
-                "  [System.Windows.MessageBox]::Show($message, 'FTP Explorer Update', 'OK', 'Error') | Out-Null\n"
+                "  $oldProcess = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue\n"
+                "  if ($oldProcess) {\n"
+                "    Set-Content -LiteralPath $StatusFile -Value ('failed: ' + $message) -Encoding UTF8\n"
+                "  } else {\n"
+                "    Add-Type -AssemblyName PresentationFramework\n"
+                "    [System.Windows.MessageBox]::Show($message, 'FTP Explorer Update', 'OK', 'Error') | Out-Null\n"
+                "  }\n"
                 "}\n",
                 encoding="utf-8",
             )
