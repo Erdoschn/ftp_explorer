@@ -22,7 +22,7 @@ jobs:
           Invoke-WebRequest -Uri "https://api.github.com/repos/${{ github.repository }}/zipball/${{ github.sha }}" -Headers $headers -OutFile $archive
           Expand-Archive -Path $archive -DestinationPath $extract -Force
           $sourceRoot = Get-ChildItem -Path $extract -Directory | Select-Object -First 1
-          Copy-Item -Path "$($sourceRoot.FullName)\\*" -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+          Copy-Item -Path "$($sourceRoot.FullName)\*" -Destination $env:GITHUB_WORKSPACE -Recurse -Force
 
       - name: Set up Python
         uses: actions/setup-python@v5
