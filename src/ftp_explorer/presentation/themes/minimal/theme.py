@@ -5,6 +5,105 @@ import tkinter as tk
 from tkinter import ttk
 
 
+class _CanvasButton(tk.Canvas):
+    """Flat custom button whose corner radius scales with its shortest side."""
+
+    def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None):
+        import tkinter.font as tkfont
+
+        self.palette = palette
+        self.label = text
+        self.command = command
+        self.variant = "accent" if style == "Accent.TButton" else "quiet"
+        self.disabled = False
+        self.hovered = False
+        self.pressed = False
+        self.font = tkfont.Font(root=parent, family="Segoe UI Semibold" if self.variant == "accent" else "Segoe UI", size=10)
+        natural = self.font.measure(text) + 28
+        if width:
+            natural = max(natural, self.font.measure("M" * width) + 20)
+        height = 38
+        super().__init__(parent, width=natural, height=height, highlightthickness=0,
+                         bd=0, relief="flat", background=palette["window"],
+                         cursor="hand2", takefocus=True)
+        self.bind("<Configure>", self._draw)
+        self.bind("<Enter>", self._enter)
+        self.bind("<Leave>", self._leave)
+        self.bind("<ButtonPress-1>", self._press)
+        self.bind("<ButtonRelease-1>", self._release)
+        self.bind("<Return>", self._invoke)
+        self.bind("<space>", self._invoke)
+        self._draw()
+
+    def configure(self, cnf=None, **kwargs):
+        if "text" in kwargs:
+            self.label = kwargs.pop("text")
+            self.configure(width=self.font.measure(self.label) + 28)
+        if "state" in kwargs:
+            self.disabled = kwargs.pop("state") == "disabled"
+            self.configure(cursor="arrow" if self.disabled else "hand2")
+        return super().configure(cnf, **kwargs)
+
+    config = configure
+
+    def _shape(self, x1, y1, x2, y2, radius, fill):
+        r = min(x2-x1, y2-y1) / 8
+        r = min(r, (x2-x1)/2, (y2-y1)/2)
+        k = 0.55228475
+        points = [x1+r, y1, x2-r, y1]
+        curves = [
+            ((x2-r,y1),(x2-r+k*r,y1),(x2,y1+r-k*r),(x2,y1+r)),
+            ((x2,y2-r),(x2,y2-r+k*r),(x2-r+k*r,y2),(x2-r,y2)),
+            ((x1+r,y2),(x1+r-k*r,y2),(x1,y2-r+k*r),(x1,y2-r)),
+            ((x1,y1+r),(x1,y1+r-k*r),(x1+r-k*r,y1),(x1+r,y1)),
+        ]
+        for p0,p1,p2,p3 in curves:
+            for step in range(1,6):
+                t=step/5; u=1-t
+                points.extend((u**3*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t**3*p3[0],
+                               u**3*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t**3*p3[1]))
+            if p3 == curves[0][3]: points.extend((x2,y2-r))
+            elif p3 == curves[1][3]: points.extend((x1+r,y2))
+            elif p3 == curves[2][3]: points.extend((x1,y1+r))
+        self.create_polygon(points, smooth=False, fill=fill, outline="")
+
+    def _draw(self, event=None):
+        self.delete("all")
+        w=max(self.winfo_width(), self.winfo_reqwidth())
+        h=max(self.winfo_height(), self.winfo_reqheight())
+        if self.disabled:
+            fill=self.palette["surface_muted"]
+            foreground=self.palette["muted"]
+        elif self.variant == "accent":
+            fill=self.palette["accent_pressed"] if self.pressed else (self.palette["accent_hover"] if self.hovered else self.palette["accent"])
+            foreground="#FFFFFF"
+        else:
+            fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
+            foreground=self.palette["text"]
+        self._shape(1,1,w-1,h-1,min(w,h)/8,fill)
+        self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
+
+    def _enter(self, event):
+        self.hovered=True; self._draw()
+
+    def _leave(self, event):
+        self.hovered=False; self.pressed=False; self._draw()
+
+    def _press(self, event):
+        if not self.disabled:
+            self.pressed=True; self._draw()
+
+    def _release(self, event):
+        invoke = self.pressed and not self.disabled and 0 <= event.x <= self.winfo_width() and 0 <= event.y <= self.winfo_height()
+        self.pressed=False; self._draw()
+        if invoke and self.command:
+            self.command()
+
+    def _invoke(self, event=None):
+        if not self.disabled and self.command:
+            self.command()
+
+
 class _CanvasScrollbar:
     """Slim, theme-owned scrollbar with a rectangular, softly rounded thumb."""
 
@@ -275,6 +374,9 @@ class ThemePack:
 
         canvas.bind("<Configure>", redraw)
         return outer, content
+
+    def create_button(self, parent, text="", command=None, style="Quiet.TButton", width=None):
+        return _CanvasButton(parent, self.palette, text=text, command=command, style=style, width=width)
 
     def create_scrollbar(self, parent, orient, command):
         """Create a theme-owned scrollbar widget compatible with Treeview yscrollcommand."""
