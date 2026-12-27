@@ -6,6 +6,7 @@ TEXT = {
     "connection_hint": ("Enter your FTP server address to get started.", "输入 FTP 服务器地址以开始连接。"),
     "url_label": ("Server address", "服务器地址"),
     "files_hint": ("Double-click a folder to open it", "双击文件夹即可打开"),
+    "language": ("Language", "语言"),
     "settings_description": ("Choose how FTP data connections are established. These settings are saved on this computer.", "选择 FTP 数据连接方式。设置仅保存在此电脑上。"),
     "transfer_mode": ("Transfer connection mode", "数据连接模式"),
     "passive_mode": ("Passive (recommended)", "被动模式（推荐）"),
