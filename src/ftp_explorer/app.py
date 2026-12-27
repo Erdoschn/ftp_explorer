@@ -535,6 +535,7 @@ class FTPExplorerApp:
                 return client.download_file(
                     self.current_path, filename, destination,
                     progress_callback=report_progress,
+                    total_size_hint=item.get("size"),
                 )
             except Exception:
                 self._close_session()
