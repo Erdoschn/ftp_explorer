@@ -57,9 +57,9 @@ class StatusPresentationTests(unittest.TestCase):
         app.status_suffix = Mock()
         labels = {
             "status_label": "状态：",
-            "connected_plain_lead": "已连接（",
-            "connected_plain_tail": "）",
-            "unencrypted": "未加密",
+            "connected_plain_lead": "已连接",
+            "connected_plain_tail": "",
+            "unencrypted": "（未加密）",
         }
         app.tr = lambda key, *args: labels[key]
 
@@ -68,11 +68,9 @@ class StatusPresentationTests(unittest.TestCase):
         app.status_prefix.config.assert_called_once_with(text="状态：")
         app.status.config.assert_called_once_with(foreground="#23865B", text="已连接（")
         app.status_warning.config.assert_called_once_with(
-            foreground="#B7791F", text="未加密",
+            foreground="#B7791F", text="（未加密）",
         )
-        app.status_suffix.config.assert_called_once_with(
-            foreground="#23865B", text="）",
-        )
+        app.status_suffix.config.assert_called_once_with(text="")
 
 
 class FileColumnSizingTests(unittest.TestCase):
