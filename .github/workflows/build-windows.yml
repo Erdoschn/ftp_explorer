@@ -32,10 +32,46 @@ jobs:
         run: |
           $env:PYTHONPATH = "src"
           python -m unittest discover -s tests -v
-      - name: Install packager
-        run: python -m pip install --upgrade pyinstaller
+      - name: Install pinned packager
+        run: python -m pip install pyinstaller==6.22.3
+      - name: Stage app-local Microsoft runtime DLLs
+        shell: pwsh
+        run: |
+          # Python's DLL can fail to load on clean customer PCs when the MSVC
+          # runtime is not installed globally. Bundle the official app-local
+          # runtime files shipped with the selected CPython distribution.
+          $runtimeNames = @(
+            "vcruntime140.dll",
+            "vcruntime140_1.dll",
+            "msvcp140.dll",
+            "msvcp140_1.dll",
+            "msvcp140_2.dll"
+          )
+          $runtimeDirectory = Join-Path $env:RUNNER_TEMP "ftp-explorer-runtime"
+          New-Item -ItemType Directory -Path $runtimeDirectory -Force | Out-Null
+          foreach ($name in $runtimeNames) {
+            $source = Get-ChildItem -Path $env:pythonLocation -Filter $name -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($source) {
+              Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $runtimeDirectory $name) -Force
+            }
+          }
+          if (-not (Test-Path (Join-Path $runtimeDirectory "vcruntime140.dll"))) {
+            throw "The CPython distribution does not contain vcruntime140.dll."
+          }
+          Get-ChildItem $runtimeDirectory | ForEach-Object { Write-Host "Bundling $($_.Name)" }
       - name: Build console smoke-test EXE
-        run: python -m PyInstaller --noconfirm --clean --onefile --console --name FTPExplorerSmoke --paths src launcher.py
+        shell: pwsh
+        run: |
+          # Keep the same app-local runtime dependency set in both builds.
+          $runtimeArgs = @()
+          Get-ChildItem (Join-Path $env:RUNNER_TEMP "ftp-explorer-runtime") -Filter *.dll | ForEach-Object {
+            $runtimeArgs += @("--add-binary", "$($_.FullName);.")
+          }
+          $buildArgs = @("-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--console", "--name", "FTPExplorerSmoke")
+          $buildArgs += $runtimeArgs
+          $buildArgs += @("--paths", "src", "launcher.py")
+          & python @buildArgs
+          if ($LASTEXITCODE -ne 0) { throw "Console smoke-test build failed." }
       - name: Smoke-test packaged application startup
         shell: pwsh
         run: |
@@ -51,7 +87,26 @@ jobs:
           }
           Stop-Process -Id $process.Id -Force
       - name: Build portable EXE
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplorer --paths src launcher.py
+        shell: pwsh
+        run: |
+          # Use the same app-local runtime DLLs for the actual customer build.
+          $runtimeArgs = @()
+          Get-ChildItem (Join-Path $env:RUNNER_TEMP "ftp-explorer-runtime") -Filter *.dll | ForEach-Object {
+            $runtimeArgs += @("--add-binary", "$($_.FullName);.")
+          }
+          $buildArgs = @("-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--windowed", "--name", "FTPExplorer")
+          $buildArgs += $runtimeArgs
+          $buildArgs += @("--paths", "src", "launcher.py")
+          & python @buildArgs
+          if ($LASTEXITCODE -ne 0) { throw "Portable GUI build failed." }
+      - name: Verify app-local runtime DLLs are embedded
+        shell: pwsh
+        run: |
+          $listing = & pyi-archive_viewer -l dist/FTPExplorer.exe 2>&1 | Out-String
+          Write-Host $listing
+          if ($listing -notmatch "(?i)vcruntime140\.dll") {
+            throw "vcruntime140.dll is missing from the final executable archive."
+          }
       - name: Smoke-test final windowed executable startup
         shell: pwsh
         run: |
