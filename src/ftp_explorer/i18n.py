@@ -84,6 +84,9 @@ TEXT = {
     "later": ("Later", "稍后安装"),
     "downloading_update": ("Downloading update {} ...", "正在下载更新 {} ..."),
     "update_downloaded": ("Update downloaded and launched: {}", "更新已下载并启动：{}"),
+    "update_progress_start": ("Downloading version {}...", "正在下载版本 {}..."),
+    "update_progress_bytes": ("{} / {} ({:.1f}%)", "{} / {}（{:.1f}%）"),
+    "update_progress_unknown": ("Downloaded {}; waiting for the server to finish...", "已下载 {}；正在等待服务器完成传输..."),
 }
 
 
