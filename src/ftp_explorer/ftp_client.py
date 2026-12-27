@@ -178,21 +178,38 @@ class FTPClient:
             ) from list_error
         return [entry for line in lines if (entry := parse_list_line(line)) is not None]
 
-    def download_file(self, remote_directory: str, filename: str, destination: str) -> str:
+    def download_file(self, remote_directory: str, filename: str, destination: str, progress_callback=None) -> str:
         ftp = self._require_connection()
-        if any(char in filename for char in ("\r", "\n", "\x00")):
+        if any(char in filename for char in ("\\r", "\\n", "\\x00")):
             raise ValueError("Remote filename contains unsupported control characters")
         self._validate_command_argument(remote_directory, "Remote path")
         ftp.cwd(remote_directory)
+        total_size = None
+        try:
+            reported_size = ftp.size(filename)
+            if reported_size is not None:
+                total_size = int(reported_size)
+        except ftplib.all_errors:
+            # SIZE is optional on some FTP servers; the transfer can still proceed.
+            pass
         destination = os.path.abspath(destination)
         directory = os.path.dirname(destination) or os.curdir
         prefix = f".{os.path.basename(destination)}."
         fd, temporary_path = tempfile.mkstemp(prefix=prefix, suffix=".part", dir=directory)
         os.close(fd)
+        transferred = 0
         try:
             with open(temporary_path, "wb") as output:
-                ftp.retrbinary("RETR " + filename, output.write)
+                def write_block(block):
+                    nonlocal transferred
+                    output.write(block)
+                    transferred += len(block)
+                    if progress_callback:
+                        progress_callback(transferred, total_size)
+                ftp.retrbinary("RETR " + filename, write_block)
             os.replace(temporary_path, destination)
+            if progress_callback:
+                progress_callback(transferred, total_size if total_size is not None else transferred)
             return destination
         except Exception:
             try:
