@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from ftp_explorer.ftp_client import FTPClient, FTPSettings, FTPSUnavailable, parse_ftp_url, parse_list_line
 
