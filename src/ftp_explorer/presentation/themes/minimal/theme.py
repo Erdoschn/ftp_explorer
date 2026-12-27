@@ -16,7 +16,7 @@ def _corner_radius(width, height):
 class _CanvasButton(tk.Canvas):
     """Flat custom button whose corner radius scales with its shortest side."""
 
-    def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None):
+    def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None, background=None):
         import tkinter.font as tkfont
 
         self.palette = palette
@@ -32,7 +32,7 @@ class _CanvasButton(tk.Canvas):
             natural = max(natural, self.font.measure("M" * width) + 20)
         height = 38
         super().__init__(parent, width=natural, height=height, highlightthickness=0,
-                         bd=0, relief="flat", background=palette["window"],
+                         bd=0, relief="flat", background=background or palette["window"],
                          cursor="hand2", takefocus=True)
         self.bind("<Configure>", self._draw)
         self.bind("<Enter>", self._enter)
@@ -383,7 +383,11 @@ class ThemePack:
         return outer, content
 
     def create_button(self, parent, text="", command=None, style="Quiet.TButton", width=None):
-        return _CanvasButton(parent, self.palette, text=text, command=command, style=style, width=width)
+        """Create a proportional-radius button matching its parent surface."""
+        parent_style = parent.cget("style") if isinstance(parent, ttk.Widget) else "TFrame"
+        background = ttk.Style(parent).lookup(parent_style or "TFrame", "background")
+        return _CanvasButton(parent, self.palette, text=text, command=command,
+                             style=style, width=width, background=background or self.palette["window"])
 
     def create_scrollbar(self, parent, orient, command):
         """Create a theme-owned scrollbar widget compatible with Treeview yscrollcommand."""
