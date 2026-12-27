@@ -1,6 +1,7 @@
 """Minimal visual theme pack. No FTP or application business rules live here."""
 from __future__ import annotations
 
+import tkinter as tk
 from tkinter import ttk
 
 
@@ -35,6 +36,7 @@ class ThemePack:
         style.configure(".", font=("Segoe UI", 10), foreground=p["text"])
         style.configure("TFrame", background=p["window"])
         style.configure("Card.TFrame", background=p["surface"])
+        style.configure("CardOuter.TFrame", background=p["window"])
         style.configure("TLabel", background=p["window"], foreground=p["text"])
         style.configure("Card.TLabel", background=p["surface"], foreground=p["text"])
         style.configure("Title.TLabel", font=("Segoe UI Semibold", 19), background=p["window"])
@@ -60,6 +62,40 @@ class ThemePack:
         style.map("Treeview.Heading", background=[("active", p["surface_muted"])])
         style.configure("Vertical.TScrollbar", background=p["surface_muted"], troughcolor=p["surface"], borderwidth=0, arrowsize=12)
         style.configure("Horizontal.TProgressbar", troughcolor=p["surface_muted"], background=p["accent"], bordercolor=p["surface_muted"], lightcolor=p["accent"], darkcolor=p["accent"])
+
+    def create_card(self, parent, padding=10):
+        """Create a subtly rounded surface and return (outer, content frame).
+
+        Geometry and drawing belong to the theme pack, not the application layer.
+        """
+        outer = ttk.Frame(parent, style="CardOuter.TFrame")
+        canvas = tk.Canvas(
+            outer, highlightthickness=0, bd=0,
+            background=self.palette["window"],
+        )
+        canvas.place(relx=0, rely=0, relwidth=1, relheight=1)
+        content = ttk.Frame(outer, style="Card.TFrame")
+        content.pack(fill="both", expand=True, padx=10, pady=8)
+
+        def redraw(event):
+            canvas.delete("card-shape")
+            width, height = max(event.width, 1), max(event.height, 1)
+            radius = min(12, width / 2, height / 2)
+            points = [
+                radius, 1, width - radius, 1,
+                width - 1, radius, width - 1, height - radius,
+                width - radius, height - 1, radius, height - 1,
+                1, height - radius, 1, radius,
+            ]
+            canvas.create_polygon(
+                points, smooth=True, splinesteps=24,
+                fill=self.palette["surface"], outline=self.palette["border"],
+                width=1, tags="card-shape",
+            )
+            canvas.tag_lower("card-shape")
+
+        canvas.bind("<Configure>", redraw)
+        return outer, content
 
     def configure_tree(self, tree) -> None:
         tree.tag_configure("even", background=self.palette["surface"])
