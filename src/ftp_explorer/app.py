@@ -189,8 +189,17 @@ class FTPExplorerApp:
         self.download_button.pack(side="right")
         self.status_frame = ttk.Frame(toolbar)
         self.status_frame.pack(side="right", padx=(0, 14))
+        self.status_prefix = ttk.Label(
+            self.status_frame, text=self.tr("status_label"), style="Status.TLabel",
+        )
+        self.status_prefix.pack(side="left")
         self.status = ttk.Label(self.status_frame, text="", style="Status.TLabel")
         self.status.pack(side="left")
+        # Separate labels allow the unencrypted warning to use its own color.
+        self.status_warning = ttk.Label(self.status_frame, text="", style="Status.TLabel")
+        self.status_warning.pack(side="left")
+        self.status_suffix = ttk.Label(self.status_frame, text="", style="Status.TLabel")
+        self.status_suffix.pack(side="left")
         self.status_spinner = ttk.Progressbar(
             self.status_frame, mode="indeterminate", length=54, style="Horizontal.TProgressbar",
         )
@@ -229,10 +238,11 @@ class FTPExplorerApp:
         for col in ("name", "type", "size", "modified"):
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
         # All four heading separators are draggable; minimums preserve readability.
-        self.tree.column("name", width=400, minwidth=160, anchor="w", stretch=True)
-        self.tree.column("type", width=160, minwidth=100, anchor="w", stretch=False)
-        self.tree.column("size", width=150, minwidth=100, anchor="e", stretch=False)
-        self.tree.column("modified", width=250, minwidth=150, anchor="w", stretch=False)
+        # Keep the filename column compact; let the date column absorb spare width.
+        self.tree.column("name", width=300, minwidth=130, anchor="w", stretch=False)
+        self.tree.column("type", width=140, minwidth=100, anchor="w", stretch=False)
+        self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
+        self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=True)
         self._restore_column_widths()
         self.tree.bind("<ButtonRelease-1>", self._save_column_widths, add="+")
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
@@ -277,13 +287,16 @@ class FTPExplorerApp:
 
     def _restore_column_widths(self):
         saved = load_preferences().get("column_widths", {})
-        minimums = {"name": 180, "type": 75, "size": 85, "modified": 125}
+        minimums = {"name": 130, "type": 100, "size": 90, "modified": 150}
+        # Older preferences may contain the previous oversized name-column width.
+        maximums = {"name": 320}
         if not isinstance(saved, dict):
             return
         for column, minimum in minimums.items():
             try:
                 width = int(saved.get(column, self.tree.column(column, "width")))
-                self.tree.column(column, width=max(minimum, min(width, 1600)))
+                width = min(width, maximums.get(column, 1600))
+                self.tree.column(column, width=max(minimum, width))
             except (TypeError, ValueError, tk.TclError):
                 continue
 
@@ -316,7 +329,16 @@ class FTPExplorerApp:
             else:
                 key = "disconnected"
                 color = self.theme.palette["muted"]
-        self.status.config(foreground=color, text=self.tr("status_prefix", self.tr(key)))
+        self.status_prefix.config(text=self.tr("status_label"))
+        if not self.busy and not self.status_error and self.connected and not self.secure:
+            # Keep the connection state green while highlighting the security risk.
+            self.status.config(foreground=color, text=self.tr("connected_plain_lead"))
+            self.status_warning.config(foreground=self.theme.palette["warning"], text=self.tr("unencrypted"))
+            self.status_suffix.config(foreground=color, text=self.tr("connected_plain_tail"))
+        else:
+            self.status.config(foreground=color, text=self.tr(key))
+            self.status_warning.config(text="")
+            self.status_suffix.config(text="")
 
     def _start_download_progress(self):
         self.download_progress.stop()
