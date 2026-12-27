@@ -9,6 +9,14 @@ from ftp_explorer import update_checker
 
 
 class UpdateCheckerSecurityTests(unittest.TestCase):
+    def test_update_helper_resets_pyinstaller_environment_for_fresh_processes(self):
+        script = update_checker._update_helper_script()
+        reset = "$env:PYINSTALLER_RESET_ENVIRONMENT = '1'"
+        self.assertIn(reset, script)
+        self.assertLess(script.index(reset), script.index("Start-Process -FilePath $DownloadedExe"))
+        self.assertLess(script.index(reset), script.index("Start-Process -FilePath $InstalledExe"))
+        self.assertIn("WaitForExit(45000)", script)
+
     def test_developer_mode_preference_is_persisted_without_overwriting_other_settings(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
