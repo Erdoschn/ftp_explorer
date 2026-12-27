@@ -5,6 +5,14 @@ import tkinter as tk
 from tkinter import ttk
 
 
+MAX_CORNER_RADIUS = 6.0
+
+
+def _corner_radius(width, height):
+    """Use one-eighth of the short side, capped to avoid pill-like corners."""
+    return min(MAX_CORNER_RADIUS, max(0.0, min(width, height)) / 8)
+
+
 class _CanvasButton(tk.Canvas):
     """Flat custom button whose corner radius scales with its shortest side."""
 
@@ -47,8 +55,7 @@ class _CanvasButton(tk.Canvas):
     config = configure
 
     def _shape(self, x1, y1, x2, y2, radius, fill):
-        r = min(x2-x1, y2-y1) / 8
-        r = min(r, (x2-x1)/2, (y2-y1)/2)
+        r = min(_corner_radius(x2-x1, y2-y1), (x2-x1)/2, (y2-y1)/2)
         k = 0.55228475
         points = [x1+r, y1, x2-r, y1]
         curves = [
@@ -80,7 +87,7 @@ class _CanvasButton(tk.Canvas):
         else:
             fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
             foreground=self.palette["text"]
-        self._shape(1,1,w-1,h-1,min(w,h)/8,fill)
+        self._shape(1,1,w-1,h-1,_corner_radius(w-2,h-2),fill)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
     def _enter(self, event):
@@ -154,7 +161,7 @@ class _CanvasScrollbar:
     def _rounded_rect(canvas, x1, y1, x2, y2, radius, fill):
         # Scale corner curvature to the rectangle's shortest side (1/8),
         # so the radius remains visually consistent across component sizes.
-        r = min((x2 - x1), (y2 - y1)) / 8
+        r = _corner_radius(x2 - x1, y2 - y1)
         # Sample cubic corner curves, retaining perfectly straight side segments.
         k = 0.55228475
         points = [x1+r, y1, x2-r, y1]
@@ -237,7 +244,7 @@ class ThemePack:
         # Transparent 18 px rounded rectangle: straight horizontal/vertical edges,
         # with only a restrained 3 px cubic-style corner radius.
         width = height = 18
-        radius = min(width, height) / 8
+        radius = _corner_radius(width, height)
         image = tk.PhotoImage(width=width, height=height)
         for y in range(height):
             for x in range(width):
@@ -344,7 +351,7 @@ class ThemePack:
         def redraw(event):
             canvas.delete("card-shape")
             width, height = max(event.width, 1), max(event.height, 1)
-            radius = min(width, height) / 8
+            radius = _corner_radius(width, height)
             # The sides remain straight; only the four corners use cubic curves.
             k = 0.55228475
             points = [radius, 1, width-radius, 1]
