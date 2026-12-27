@@ -229,7 +229,7 @@ def _update_helper_script():
         "    Add-Type -AssemblyName PresentationFramework\n"
         "    [System.Windows.MessageBox]::Show($message, 'FTP Explorer Update', 'OK', 'Error') | Out-Null\n"
         "  }\n"
-        "}\n",
+        "}\n"
     )
 
 
