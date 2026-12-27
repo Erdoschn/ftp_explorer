@@ -8,7 +8,9 @@ A lightweight desktop FTP browser built with Python and Tkinter. The interface s
 - MLSD directory listing with a traditional `LIST` fallback
 - Double-click folders to navigate; use **Up** to go to the parent directory
 - Click **Modified** to alternate between newest-first and oldest-first
-- Download selected files
+- Download selected files with live byte and percentage progress (when the server reports file size)
+- Compact navigation toolbar with download action separated on the right
+- Developer mode in Settings; connection logs are collapsed by default and shown only when developer mode is enabled
 - English / 中文 interface
 - Downloads are written to a temporary file and moved into place only after a successful transfer
 - Checks GitHub Releases at startup; choose Install now or Later, with an optional one-week reminder pause.
@@ -40,7 +42,7 @@ iscc /DAppVersion=0.2.0 installer/FTPExplorer.iss
 ```
 
 ## Privacy and security
-FTPS certificate validation uses the operating system's default trusted CA store. Invalid certificates are not silently accepted. Plain FTP is unencrypted and should be used only when explicitly accepted, preferably on a trusted network. The updater contacts the GitHub Releases API at startup; it does not send FTP credentials or remote directory listings. The one-week reminder preference is stored locally in the user's application-data directory. FTP credentials are not written to this settings file.
+FTPS certificate validation uses the operating system's default trusted CA store. Invalid certificates are not silently accepted. Plain FTP is unencrypted and should be used only when explicitly accepted, preferably on a trusted network. The updater contacts the GitHub Releases API at startup; it does not send FTP credentials or remote directory listings. The one-week update reminder and developer-mode preference are stored locally in the user's application-data directory. Connection logs are hidden by default and are not transmitted. FTP credentials are not written to this settings file.
 The project does not contain server credentials. Do not commit real FTP URLs, passwords, downloaded files, or private server listings.
 
 ## Project structure
