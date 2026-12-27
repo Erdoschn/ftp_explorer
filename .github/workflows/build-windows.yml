@@ -126,9 +126,11 @@ jobs:
         shell: pwsh
         run: |
           # Exercise the exact GUI release binary's Python startup path without opening a window.
-          $process = Start-Process -FilePath "dist/FTPExplorer.exe" -ArgumentList "--update-self-test" -PassThru -Wait
+          # Simulate the updater launching a replacement at the same install path.
+          # This catches inherited PyInstaller onefile environment regressions.
+          $process = Start-Process -FilePath "dist/FTPExplorer.exe" -ArgumentList "--update-self-test-spawn-child" -PassThru -Wait
           if ($process.ExitCode -ne 0) {
-            throw "Final windowed executable failed its runtime self-test (exit code $($process.ExitCode))."
+            throw "Final windowed executable failed its fresh-instance relaunch self-test (exit code $($process.ExitCode))."
           }
       - name: Verify standalone executable
         shell: pwsh
