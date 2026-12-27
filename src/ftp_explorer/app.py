@@ -32,6 +32,8 @@ class FTPExplorerApp:
         self.current_path = "/"
         self.connected = False
         self.busy = False
+        self.update_check_in_progress = False
+        self._settings_update_dialog = None
         self.status_error = False
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
@@ -97,10 +99,18 @@ class FTPExplorerApp:
 
         update_row = ttk.Frame(frame_content, style="Card.TFrame")
         update_row.pack(fill="x", pady=(0, 18))
-        self.theme.create_button(
+        self.settings_update_button = self.theme.create_button(
             update_row, text=self.tr("check_updates"), style="Quiet.TButton",
-            command=lambda: (dialog.destroy(), self._check_updates_async(manual=True)),
-        ).pack(side="left")
+            command=lambda: self._check_updates_async(manual=True, settings_dialog=dialog),
+        )
+        self.settings_update_button.pack(side="left")
+        self.settings_update_status = ttk.Label(
+            update_row, text="", style="Muted.TLabel",
+        )
+        self.settings_update_status.pack(side="left", padx=(12, 0))
+        self.settings_update_spinner = ttk.Progressbar(
+            update_row, mode="indeterminate", length=42,
+        )
 
         buttons = ttk.Frame(frame_content, style="Card.TFrame")
         buttons.pack(fill="x")
@@ -483,6 +493,7 @@ class FTPExplorerApp:
                         self.status_error = True
                         self._update_status()
                 elif event == "update_available":
+                    self._finish_update_check(self.tr("update_found", data["version"]))
                     self._show_update_dialog(data)
                 elif event == "changelog_loaded":
                     dialog, changelog, current, latest = data
@@ -497,10 +508,14 @@ class FTPExplorerApp:
                     self._close_update_progress()
                     messagebox.showinfo(self.tr("update_title"), self.tr("update_saved", data))
                 elif event == "update_check_none":
-                    messagebox.showinfo(self.tr("update_title"), self.tr("up_to_date"))
+                    self._finish_update_check(self.tr("up_to_date"))
                 elif event == "update_check_error":
                     if result:
-                        messagebox.showerror(self.tr("update_title"), self.tr("update_check_failed", data))
+                        self._finish_update_check(self.tr("update_check_failed_short"))
+                        messagebox.showerror(
+                            self.tr("update_title"), self.tr("update_check_failed", data),
+                            parent=self._settings_update_dialog if self._settings_update_dialog and self._settings_update_dialog.winfo_exists() else self.root,
+                        )
                 elif event == "update_error":
                     self._close_update_progress()
                     messagebox.showerror(self.tr("update_title"), str(data))
@@ -589,7 +604,33 @@ class FTPExplorerApp:
 
         self._run_async(task, done)
 
-    def _check_updates_async(self, manual=False):
+    def _finish_update_check(self, message):
+        """Restore the settings controls and show the result of a manual update check."""
+        self.update_check_in_progress = False
+        dialog = self._settings_update_dialog
+        if dialog is not None:
+            try:
+                if dialog.winfo_exists():
+                    self.settings_update_spinner.stop()
+                    self.settings_update_spinner.pack_forget()
+                    self.settings_update_status.config(text=message)
+                    self.settings_update_button.config(state="normal")
+            except tk.TclError:
+                pass
+        self._settings_update_dialog = None
+
+    def _check_updates_async(self, manual=False, settings_dialog=None):
+        # Ignore repeated clicks while the same check is still running.
+        if manual and self.update_check_in_progress:
+            return
+        if manual:
+            self.update_check_in_progress = True
+            self._settings_update_dialog = settings_dialog
+            self.settings_update_button.config(state="disabled")
+            self.settings_update_status.config(text=self.tr("checking_updates"))
+            self.settings_update_spinner.pack(side="left", padx=(8, 0))
+            self.settings_update_spinner.start(12)
+
         def worker():
             try:
                 release = check_latest_release(force=manual)
