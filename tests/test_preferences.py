@@ -14,6 +14,12 @@ class PreferenceTests(unittest.TestCase):
             with patch.object(preferences, "ROOT", root), patch.object(preferences, "SETTINGS", root / "settings.json"):
                 self.assertTrue(preferences.passive_mode_enabled())
 
+    def test_developer_mode_defaults_to_disabled(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch.object(preferences, "ROOT", root), patch.object(preferences, "SETTINGS", root / "settings.json"):
+                self.assertFalse(preferences.developer_mode_enabled())
+
     def test_transfer_mode_persists_without_overwriting_other_preferences(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
