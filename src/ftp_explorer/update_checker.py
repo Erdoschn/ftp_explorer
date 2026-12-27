@@ -56,6 +56,10 @@ def save_developer_mode(enabled):
 
 
 def check_latest_release(force=False):
+    """Return a newer stable release after validating its tag and asset metadata.
+
+    Set force=True for a user-initiated check that must bypass reminder snoozing.
+    """
     if not force and int(_settings().get("update_snoozed_until", 0)) > int(time.time()):
         return None
     request = urllib.request.Request(API, headers={
@@ -96,6 +100,7 @@ def check_latest_release(force=False):
 
 
 def open_release_page(url):
+    """Open only HTTPS GitHub release pages in the user's default browser."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme == "https" and parsed.netloc.lower() == "github.com":
         webbrowser.open(url)
@@ -169,6 +174,7 @@ def download_release_to_desktop(release):
 
 
 def download_and_launch(release):
+    """Verify and stage a release executable, then launch the platform updater."""
     if not getattr(sys, "frozen", False):
         open_release_page(release["url"])
         return release["url"]
