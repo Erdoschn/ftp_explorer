@@ -50,13 +50,26 @@ jobs:
           $runtimeDirectory = Join-Path $env:RUNNER_TEMP "ftp-explorer-runtime"
           New-Item -ItemType Directory -Path $runtimeDirectory -Force | Out-Null
           foreach ($name in $runtimeNames) {
-            $source = Get-ChildItem -Path $env:pythonLocation -Filter $name -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($source) {
-              Copy-Item -LiteralPath $source.FullName -Destination (Join-Path $runtimeDirectory $name) -Force
+            # CPython bundles the VCRuntime files in its own installation;
+            # the MSVC C++ runtime DLLs may instead be in Windows System32.
+            $candidates = @(
+              (Join-Path $env:pythonLocation $name),
+              (Join-Path (Join-Path $env:pythonLocation "DLLs") $name),
+              (Join-Path (Join-Path $env:WINDIR "System32") $name)
+            )
+            $sourcePath = $candidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+            if (-not $sourcePath) {
+              $source = Get-ChildItem -Path $env:pythonLocation -Filter $name -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+              if ($source) { $sourcePath = $source.FullName }
+            }
+            if ($sourcePath) {
+              Copy-Item -LiteralPath $sourcePath -Destination (Join-Path $runtimeDirectory $name) -Force
             }
           }
-          if (-not (Test-Path (Join-Path $runtimeDirectory "vcruntime140.dll"))) {
-            throw "The CPython distribution does not contain vcruntime140.dll."
+          foreach ($required in @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")) {
+            if (-not (Test-Path (Join-Path $runtimeDirectory $required))) {
+              throw "Required app-local Microsoft runtime DLL is missing: $required"
+            }
           }
           Get-ChildItem $runtimeDirectory | ForEach-Object { Write-Host "Bundling $($_.Name)" }
       - name: Build console smoke-test EXE
@@ -107,16 +120,14 @@ jobs:
           if ($listing -notmatch "(?i)vcruntime140\.dll") {
             throw "vcruntime140.dll is missing from the final executable archive."
           }
-      - name: Smoke-test final windowed executable startup
+      - name: Self-test final windowed executable runtime
         shell: pwsh
         run: |
-          $process = Start-Process -FilePath "dist/FTPExplorer.exe" -PassThru
-          Start-Sleep -Seconds 10
-          $process.Refresh()
-          if ($process.HasExited) {
-            throw "Final windowed executable exited during startup (exit code $($process.ExitCode))."
+          # Exercise the exact GUI release binary's Python startup path without opening a window.
+          $process = Start-Process -FilePath "dist/FTPExplorer.exe" -ArgumentList "--update-self-test" -PassThru -Wait
+          if ($process.ExitCode -ne 0) {
+            throw "Final windowed executable failed its runtime self-test (exit code $($process.ExitCode))."
           }
-          Stop-Process -Id $process.Id -Force
       - name: Verify standalone executable
         shell: pwsh
         run: |
