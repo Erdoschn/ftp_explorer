@@ -53,7 +53,9 @@ class _CanvasScrollbar:
 
     @staticmethod
     def _rounded_rect(canvas, x1, y1, x2, y2, radius, fill):
-        r = min(radius, (x2 - x1) / 2, (y2 - y1) / 2)
+        # Scale corner curvature to the rectangle's shortest side (1/8),
+        # so the radius remains visually consistent across component sizes.
+        r = min((x2 - x1), (y2 - y1)) / 8
         # Sample cubic corner curves, retaining perfectly straight side segments.
         k = 0.55228475
         points = [x1+r, y1, x2-r, y1]
@@ -136,7 +138,7 @@ class ThemePack:
         # Transparent 18 px rounded rectangle: straight horizontal/vertical edges,
         # with only a restrained 3 px cubic-style corner radius.
         width = height = 18
-        radius = 3
+        radius = min(width, height) / 8
         image = tk.PhotoImage(width=width, height=height)
         for y in range(height):
             for x in range(width):
@@ -243,7 +245,7 @@ class ThemePack:
         def redraw(event):
             canvas.delete("card-shape")
             width, height = max(event.width, 1), max(event.height, 1)
-            radius = min(7, width / 2, height / 2)
+            radius = min(width, height) / 8
             # The sides remain straight; only the four corners use cubic curves.
             k = 0.55228475
             points = [radius, 1, width-radius, 1]
