@@ -607,7 +607,7 @@ class FTPExplorerApp:
     def _finish_update_check(self, message):
         """Restore the settings controls and show the result of a manual update check."""
         self.update_check_in_progress = False
-        dialog = self._settings_update_dialog
+        dialog = getattr(self, "_settings_update_dialog", None)
         if dialog is not None:
             try:
                 if dialog.winfo_exists():
