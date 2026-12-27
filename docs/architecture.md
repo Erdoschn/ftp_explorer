@@ -25,3 +25,20 @@ Keep color values, fonts, row heights, spacing-related style values, and widget 
 ## Transfer mode
 
 The local preference `passive_mode` defaults to `true`. The Settings dialog exposes Passive and Active modes. The selected value is passed into `FTPClient`; changing it while connected updates the existing session's data-connection mode before the next operation. This setting does not change FTPS encryption policy.
+
+
+## Threading and UI ownership
+
+- Tk widgets and Tk variables are accessed only from the main thread.
+- Network and file-transfer work runs in daemon worker threads. Workers report progress and completion through the application's queue.Queue; the periodic UI event pump applies those messages.
+- FTP operations are serialized: the UI controller rejects a second FTP task while one is active. The FTP session is therefore not shared concurrently between workers.
+- Update checks and update downloads are independent background tasks. Their events must never clear the FTP busy state; only FTP task completion/error events may do that.
+- Keep protocol parsing and transfer policy in ftp_client.py; keep release validation and download integrity checks in update_checker.py; keep widget construction and event coordination in app.py.
+
+## Maintenance and commenting standard
+
+- Every Python module should have a module docstring describing its responsibility and dependency boundary.
+- Public classes and functions should have concise docstrings describing purpose, important inputs/outputs, and raised errors where non-obvious.
+- Add inline comments for security decisions, concurrency assumptions, compatibility workarounds, and non-obvious algorithms. Do not add comments that merely restate the next line of code.
+- Keep tests close to the behavior they protect. Network-facing tests should mock HTTP/FTP dependencies; no test should require real credentials or a live server.
+- Keep application version values in src/ftp_explorer/__init__.py and pyproject.toml synchronized. The release workflow reads the runtime package version.
