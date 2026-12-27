@@ -35,6 +35,10 @@ class FTPExplorerApp:
         self.update_check_in_progress = False
         self._settings_update_dialog = None
         self.status_error = False
+        self.operation_status = None
+        self._connecting = False
+        self._indicator_phase = False
+        self._indicator_after_id = None
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
@@ -177,13 +181,24 @@ class FTPExplorerApp:
         self.url_label.pack(anchor="w", pady=(0, 5))
         connect_row = ttk.Frame(connection_content, style="Card.TFrame")
         connect_row.pack(fill="x")
-        self.url_entry = ttk.Entry(connect_row)
-        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
+        self.url_entry = ttk.Entry(connect_row, width=38)
+        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 12))
         self.url_entry.insert(0, "ftps://")
         self.url_entry.configure(foreground=self.theme.palette["muted"])
         self.url_entry.bind("<FocusIn>", self._activate_url_entry)
         self.url_entry.bind("<FocusOut>", self._normalize_url_entry)
         self.url_entry.bind("<KeyRelease>", self._mark_url_entry_edited)
+        self.status_frame = ttk.Frame(connect_row, style="Card.TFrame")
+        self.status_frame.pack(side="left", padx=(0, 12))
+        self.status_indicator = tk.Canvas(self.status_frame, width=14, height=14,
+            highlightthickness=0, bd=0, background=self.theme.palette["surface"])
+        self.status_indicator.pack(side="left", padx=(0, 7))
+        self.status = ttk.Label(self.status_frame, text="", style="Status.TLabel")
+        self.status.pack(side="left")
+        self.status_warning = ttk.Label(self.status_frame, text="", style="Status.TLabel")
+        self.status_warning.pack(side="left")
+        self.status_spinner = ttk.Progressbar(self.status_frame, mode="indeterminate",
+            length=42, style="Horizontal.TProgressbar")
         self.connect_button = self.theme.create_button(connect_row, text=self.tr("connect"),
                                                 style="Accent.TButton", command=self.connect)
         self.connect_button.pack(side="left")
@@ -202,22 +217,6 @@ class FTPExplorerApp:
         self.download_button = self.theme.create_button(toolbar, text=self.tr("download"),
                                           style="Accent.TButton", command=self.download)
         self.download_button.pack(side="right")
-        self.status_frame = ttk.Frame(toolbar)
-        self.status_frame.pack(side="right", padx=(0, 14))
-        self.status_prefix = ttk.Label(
-            self.status_frame, text=self.tr("status_label"), style="Status.TLabel",
-        )
-        self.status_prefix.pack(side="left")
-        self.status = ttk.Label(self.status_frame, text="", style="Status.TLabel")
-        self.status.pack(side="left")
-        # Separate labels allow the unencrypted warning to use its own color.
-        self.status_warning = ttk.Label(self.status_frame, text="", style="Status.TLabel")
-        self.status_warning.pack(side="left")
-        self.status_suffix = ttk.Label(self.status_frame, text="", style="Status.TLabel")
-        self.status_suffix.pack(side="left")
-        self.status_spinner = ttk.Progressbar(
-            self.status_frame, mode="indeterminate", length=54, style="Horizontal.TProgressbar",
-        )
 
         self.progress_frame, progress_content = self.theme.create_card(content, padding=10)
         self.progress_label = ttk.Label(progress_content, text="", style="Muted.TLabel")
@@ -348,38 +347,58 @@ class FTPExplorerApp:
         except OSError as exc:
             self.log(self.tr("error_prefix", exc))
 
+    def _set_indicator(self, color):
+        """Draw the circular connection lamp and a small specular highlight."""
+        self.status_indicator.delete("all")
+        self.status_indicator.create_oval(1, 1, 13, 13, fill=color, outline="")
+        self.status_indicator.create_oval(3, 2, 7, 5, fill="#FFFFFF", outline="")
+
+    def _animate_connecting_indicator(self):
+        """Pulse the amber lamp while a connection attempt is in progress."""
+        if not self.busy or not self._connecting:
+            self._indicator_after_id = None
+            return
+        self._indicator_phase = not self._indicator_phase
+        color = self.theme.palette["warning"] if self._indicator_phase else "#F7DFA6"
+        self._set_indicator(color)
+        self._indicator_after_id = self.root.after(480, self._animate_connecting_indicator)
+
     def _update_status(self):
+        """Render connection state and contextual activity in the connection toolbar."""
         if self.busy:
-            key = "working"
-            color = self.theme.palette["accent"]
-            if not self.status_spinner.winfo_manager():
-                self.status_spinner.pack(side="left", padx=(10, 0))
+            key = self.operation_status or "working"
+            text_color = self.theme.palette["accent"]
+            if not self._connecting and not self.status_spinner.winfo_manager():
+                self.status_spinner.pack(side="left", padx=(8, 0))
                 self.status_spinner.start(12)
         else:
             self.status_spinner.stop()
             self.status_spinner.pack_forget()
             if self.status_error:
-                key = "operation_failed"
-                color = self.theme.palette["danger"]
+                key, text_color = "operation_failed", self.theme.palette["danger"]
             elif self.connected:
-                key = "connected"
-                color = self.theme.palette["success"]
+                key, text_color = "connected", self.theme.palette["success"]
             else:
-                key = "disconnected"
-                color = self.theme.palette["muted"]
-        self.status_prefix.config(text=self.tr("status_label"))
-        if not self.busy and not self.status_error and self.connected and not self.secure:
-            # Keep the connection state green while highlighting the security risk.
-            self.status.config(foreground=color, text=self.tr("connected_plain_lead"))
-            # The entire parenthetical security warning is amber, including brackets.
-            self.status_warning.config(
-                foreground=self.theme.palette["warning"], text=self.tr("unencrypted"),
-            )
-            self.status_suffix.config(text="")
+                key, text_color = "disconnected", self.theme.palette["danger"]
+        if self._connecting:
+            if self._indicator_after_id is None:
+                self._animate_connecting_indicator()
         else:
-            self.status.config(foreground=color, text=self.tr(key))
+            if self._indicator_after_id is not None:
+                try:
+                    self.root.after_cancel(self._indicator_after_id)
+                except tk.TclError:
+                    pass
+                self._indicator_after_id = None
+            lamp_color = self.theme.palette["success"] if self.connected else self.theme.palette["danger"]
+            self._set_indicator(lamp_color)
+        if not self.busy and not self.status_error and self.connected and not self.secure:
+            self.status.config(foreground=text_color, text=self.tr("connected_plain_lead"))
+            self.status_warning.config(foreground=self.theme.palette["warning"],
+                                       text=self.tr("unencrypted"))
+        else:
+            self.status.config(foreground=text_color, text=self.tr(key))
             self.status_warning.config(text="")
-            self.status_suffix.config(text="")
 
     def _start_download_progress(self):
         self.download_progress.stop()
@@ -445,13 +464,15 @@ class FTPExplorerApp:
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
-    def _run_async(self, task, callback, with_progress=False):
+    def _run_async(self, task, callback, with_progress=False, status_message=None, connecting=False):
         """Run one FTP operation off the UI thread and return results through the event queue."""
         if self.busy:
             return
         passive = self.passive_var.get()  # Read Tk state only on the UI thread.
         self.busy = True
         self.status_error = False
+        self.operation_status = status_message
+        self._connecting = connecting
         self._update_status()
 
         def worker():
@@ -483,6 +504,8 @@ class FTPExplorerApp:
                     continue
                 if event in {"success", "error"}:
                     self.busy = False
+                    self.operation_status = None
+                    self._connecting = False
                     self._update_status()
                 if event == "success":
                     self.status_error = False
@@ -569,7 +592,7 @@ class FTPExplorerApp:
             self.log(self.tr("current_directory", self.current_path))
             self._update_status()
 
-        self._run_async(task, done)
+        self._run_async(task, done, status_message="connecting_status", connecting=True)
 
     def _offer_plain_ftp_fallback(self, error):
         # Downgrade only after the server explicitly rejects AUTH TLS.
@@ -602,7 +625,7 @@ class FTPExplorerApp:
             self.log(self.tr("current_directory", self.current_path))
             self._update_status()
 
-        self._run_async(task, done)
+        self._run_async(task, done, status_message="connecting_status", connecting=True)
 
     def _finish_update_check(self, message):
         """Restore the settings controls and show the result of a manual update check."""
@@ -935,7 +958,8 @@ class FTPExplorerApp:
 
     def refresh(self):
         if self.connected:
-            self._run_async(lambda passive: self._list_task(self.current_path, passive), self._show_entries)
+            self._run_async(lambda passive: self._list_task(self.current_path, passive), self._show_entries,
+                            status_message="refreshing_directory")
 
     def disconnect(self):
         if self.busy:
@@ -969,7 +993,8 @@ class FTPExplorerApp:
             self._show_entries(entries)
             self.log(self.tr("directory_changed", path))
 
-        self._run_async(lambda passive: self._list_task(path, passive), done)
+        self._run_async(lambda passive: self._list_task(path, passive), done,
+                        status_message="opening_folder")
 
     def go_up(self):
         if not self.connected or self.current_path == "/":
@@ -1011,4 +1036,4 @@ class FTPExplorerApp:
             messagebox.showinfo(self.tr("download_complete"), self.tr("saved_to", path))
 
         self._start_download_progress()
-        self._run_async(task, done, with_progress=True)
+        self._run_async(task, done, with_progress=True, status_message="downloading_file")
