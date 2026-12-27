@@ -42,3 +42,21 @@ class AppEventOwnershipTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ReleaseVersionMetadataTests(unittest.TestCase):
+    """The runtime package, build metadata, and installer must agree on version."""
+
+    def test_project_version_values_are_synchronized(self):
+        import re
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parents[1]
+        runtime = (root / "src/ftp_explorer/__init__.py").read_text(encoding="utf-8")
+        metadata = (root / "pyproject.toml").read_text(encoding="utf-8")
+        installer = (root / "installer/FTPExplorer.iss").read_text(encoding="utf-8")
+        runtime_version = re.search(r'__version__ = "([^"]+)"', runtime).group(1)
+        metadata_version = re.search(r'^version = "([^"]+)"', metadata, re.MULTILINE).group(1)
+        installer_version = re.search(r'#define AppVersion "([^"]+)"', installer).group(1)
+
+        self.assertEqual(runtime_version, metadata_version)
+        self.assertEqual(runtime_version, installer_version)
