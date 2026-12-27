@@ -42,6 +42,18 @@ def save_update_snooze():
     data["update_snoozed_until"] = int(time.time()) + 7 * 86400
     SETTINGS.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
+def developer_mode_enabled():
+    return bool(_settings().get("developer_mode", False))
+
+
+def save_developer_mode(enabled):
+    ROOT.mkdir(parents=True, exist_ok=True)
+    data = _settings()
+    data["developer_mode"] = bool(enabled)
+    temporary = SETTINGS.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    os.replace(temporary, SETTINGS)
+
 
 def check_latest_release():
     if int(_settings().get("update_snoozed_until", 0)) > int(time.time()):
