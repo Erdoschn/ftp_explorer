@@ -120,7 +120,7 @@ def _desktop_directory():
     return Path.home() / "Desktop"
 
 
-def download_release_to_desktop(release):
+def download_release_to_desktop(release, progress_callback=None):
     """Download the verified standalone EXE to the user's Windows Desktop."""
     version = release.get("version", "")
     if not STABLE_VERSION.fullmatch(version):
@@ -150,8 +150,11 @@ def download_release_to_desktop(release):
             if content_length and int(content_length) > MAX_UPDATE_BYTES:
                 raise ValueError("Update exceeds the maximum permitted download size.")
             total = 0
+            expected_bytes = int(content_length) if content_length and content_length.isdigit() else 0
+            if progress_callback:
+                progress_callback(0, expected_bytes)
             while True:
-                chunk = response.read(1024 * 1024)
+                chunk = response.read(256 * 1024)
                 if not chunk:
                     break
                 total += len(chunk)
@@ -159,6 +162,8 @@ def download_release_to_desktop(release):
                     raise ValueError("Update exceeds the maximum permitted download size.")
                 digest.update(chunk)
                 out.write(chunk)
+                if progress_callback:
+                    progress_callback(total, expected_bytes)
 
         _, _, expected_hex = expected.partition(":")
         if digest.hexdigest().lower() != expected_hex.lower():
@@ -173,7 +178,7 @@ def download_release_to_desktop(release):
         raise
 
 
-def download_and_launch(release):
+def download_and_launch(release, progress_callback=None):
     """Verify and stage a release executable, then launch the platform updater."""
     if not getattr(sys, "frozen", False):
         open_release_page(release["url"])
@@ -218,6 +223,8 @@ def download_and_launch(release):
                     raise ValueError("Update exceeds the maximum permitted download size.")
                 digest.update(chunk)
                 out.write(chunk)
+                if progress_callback:
+                    progress_callback(total, expected_bytes)
 
         algorithm, _, expected_hex = expected.partition(":")
         if algorithm.lower() != "sha256" or digest.hexdigest().lower() != expected_hex.lower():
