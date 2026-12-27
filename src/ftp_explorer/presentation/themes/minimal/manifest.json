@@ -1,0 +1,7 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "version": "1.0.0",
+  "description": "A calm, compact interface for non-technical customers.",
+  "entrypoint": "theme:ThemePack"
+}
