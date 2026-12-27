@@ -38,6 +38,24 @@ jobs:
       - name: Install packager
         run: python -m pip install --upgrade pyinstaller
 
+      - name: Build console smoke-test EXE
+        run: python -m PyInstaller --noconfirm --clean --onefile --console --name FTPExplorerSmoke --paths src launcher.py
+
+      - name: Smoke-test packaged application startup
+        shell: pwsh
+        run: |
+          $stdout = Join-Path $env:RUNNER_TEMP "ftp-explorer-smoke.stdout.log"
+          $stderr = Join-Path $env:RUNNER_TEMP "ftp-explorer-smoke.stderr.log"
+          $process = Start-Process -FilePath "dist/FTPExplorerSmoke.exe" -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+          Start-Sleep -Seconds 8
+          $process.Refresh()
+          if ($process.HasExited) {
+            $out = if (Test-Path $stdout) { Get-Content $stdout -Raw } else { "" }
+            $err = if (Test-Path $stderr) { Get-Content $stderr -Raw } else { "" }
+            throw "Packaged application exited during startup (exit code $($process.ExitCode)). stdout: $out stderr: $err"
+          }
+          Stop-Process -Id $process.Id -Force
+
       - name: Build portable EXE
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplorer --paths src launcher.py
 
