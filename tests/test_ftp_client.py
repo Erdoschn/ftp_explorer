@@ -1,9 +1,11 @@
 import os
 import tempfile
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from ftp_explorer.ftp_client import FTPClient, FTPSettings, FTPSUnavailable, parse_ftp_url, parse_list_line
+from ftp_explorer.ftp_client import (DownloadCancelled, FTPClient, FTPSettings, FTPSUnavailable,
+                                     parse_ftp_url, parse_list_line)
 
 
 class FTPClientParsingTests(unittest.TestCase):
@@ -80,3 +82,18 @@ class FTPClientParsingTests(unittest.TestCase):
             with open(destination, "rb") as downloaded:
                 self.assertEqual(downloaded.read(), b"1234567890")
         self.assertEqual(progress, [(4, 10), (10, 10), (10, 10)])
+
+    def test_cancelled_download_removes_partial_file_and_preserves_destination(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 10
+        ftp.retrbinary.side_effect = lambda command, callback: callback(b"partial")
+        client.ftp = ftp
+        cancel = threading.Event()
+        cancel.set()
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with self.assertRaises(DownloadCancelled):
+                client.download_file("/", "download.bin", destination, cancel_event=cancel)
+            self.assertFalse(os.path.exists(destination))
+            self.assertEqual(os.listdir(folder), [])
