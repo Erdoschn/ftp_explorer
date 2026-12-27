@@ -39,7 +39,7 @@ jobs:
         run: python -m pip install --upgrade pyinstaller
 
       - name: Build portable EXE
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplorer --paths src src/ftp_explorer/__main__.py
+        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name FTPExplorer --paths src launcher.py
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
