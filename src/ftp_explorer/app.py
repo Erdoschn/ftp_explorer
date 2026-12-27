@@ -14,7 +14,7 @@ from .update_checker import (
     check_latest_release, developer_mode_enabled, download_and_launch,
     save_developer_mode, save_update_snooze,
 )
-from .preferences import passive_mode_enabled, save_passive_mode
+from .preferences import passive_mode_enabled, save_preferences
 from .presentation.theme_loader import load_theme
 
 
@@ -85,8 +85,7 @@ class FTPExplorerApp:
             enabled = developer_var.get()
             passive = transfer_var.get() == "passive"
             try:
-                save_passive_mode(passive)
-                save_developer_mode(enabled)
+                save_preferences({"passive_mode": passive, "developer_mode": enabled})
             except OSError as exc:
                 messagebox.showerror(self.tr("settings"), str(exc), parent=dialog)
                 return
@@ -147,7 +146,6 @@ class FTPExplorerApp:
         connect_row.pack(fill="x")
         self.url_entry = ttk.Entry(connect_row)
         self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 9))
-        self.url_entry.insert(0, "ftp://server.example.com")
         self.connect_button = ttk.Button(connect_row, text=self.tr("connect"),
                                          style="Accent.TButton", command=self.connect)
         self.connect_button.pack(side="left")
