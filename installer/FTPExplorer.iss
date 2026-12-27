@@ -1,6 +1,6 @@
 #define MyAppName "FTP Explorer"
 #ifndef AppVersion
-  #define AppVersion "0.3.2"
+  #define AppVersion "0.3.3"
 #endif
 [Setup]
 AppId={{B62C8F6D-9E15-4D7B-9A6E-3F0F4D7B2A81}
