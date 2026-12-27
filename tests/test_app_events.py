@@ -39,6 +39,56 @@ class AppEventOwnershipTests(unittest.TestCase):
         app._update_status.assert_not_called()
         _showerror.assert_called_once()
 
+class StatusPresentationTests(unittest.TestCase):
+    """The plain-FTP status exposes its security warning as a separate segment."""
+
+    def test_unencrypted_status_uses_amber_warning_segment(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.busy = False
+        app.status_error = False
+        app.connected = True
+        app.secure = False
+        app.theme = Mock()
+        app.theme.palette = {"success": "#23865B", "warning": "#B7791F"}
+        app.status_spinner = Mock()
+        app.status_prefix = Mock()
+        app.status = Mock()
+        app.status_warning = Mock()
+        app.status_suffix = Mock()
+        labels = {
+            "status_label": "状态：",
+            "connected_plain_lead": "已连接（",
+            "connected_plain_tail": "）",
+            "unencrypted": "未加密",
+        }
+        app.tr = lambda key, *args: labels[key]
+
+        app._update_status()
+
+        app.status_prefix.config.assert_called_once_with(text="状态：")
+        app.status.config.assert_called_once_with(foreground="#23865B", text="已连接（")
+        app.status_warning.config.assert_called_once_with(
+            foreground="#B7791F", text="未加密",
+        )
+        app.status_suffix.config.assert_called_once_with(
+            foreground="#23865B", text="）",
+        )
+
+
+class FileColumnSizingTests(unittest.TestCase):
+    """Old saved preferences must not restore the oversized filename column."""
+
+    @patch("ftp_explorer.app.load_preferences", return_value={"column_widths": {"name": 400}})
+    def test_restore_clamps_legacy_name_column_width(self, _load_preferences):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.tree = Mock()
+        app.tree.column.side_effect = lambda name, option: 300 if option == "width" else None
+
+        app._restore_column_widths()
+
+        app.tree.column.assert_any_call("name", width=320)
+
+
 class ReleaseVersionMetadataTests(unittest.TestCase):
     """The runtime package, build metadata, and installer must agree on version."""
 
