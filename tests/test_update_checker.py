@@ -15,7 +15,11 @@ class UpdateCheckerSecurityTests(unittest.TestCase):
         self.assertIn(reset, script)
         self.assertLess(script.index(reset), script.index("Start-Process -FilePath $DownloadedExe"))
         self.assertLess(script.index(reset), script.index("Start-Process -FilePath $InstalledExe"))
-        self.assertIn("WaitForExit(45000)", script)
+        self.assertIn("WaitForExit(60000)", script)
+        self.assertIn("[System.IO.File]::Replace($staged, $InstalledExe, $backup, $true)", script)
+        self.assertIn("Get-Sha256 $InstalledExe", script)
+        self.assertIn("12 attempts", script)
+        self.assertIn("Previous executable restored from rollback copy.", script)
 
     def test_developer_mode_preference_is_persisted_without_overwriting_other_settings(self):
         with tempfile.TemporaryDirectory() as folder:
