@@ -37,6 +37,7 @@ class FTPExplorerApp:
         self.status_error = False
         self.operation_status = None
         self._connecting = False
+        self._url_placeholder_active = True
         self._indicator_phase = False
         self._indicator_after_id = None
         self.secure = True
@@ -276,19 +277,28 @@ class FTPExplorerApp:
         self._set_log_visibility()
 
     def _activate_url_entry(self, event=None):
-        """Place the caret after the FTPS prefix and switch to normal input color."""
+        """Remove the visual FTPS placeholder so pasted URLs replace it directly."""
+        if self._url_placeholder_active:
+            self.url_entry.delete(0, "end")
+            self._url_placeholder_active = False
         self.url_entry.configure(foreground=self.theme.palette["text"])
-        if self.url_entry.get() == "ftps://":
-            self.url_entry.icursor("end")
 
     def _mark_url_entry_edited(self, event=None):
-        """Keep typed server text readable after the muted protocol hint is activated."""
+        """Use normal text color as soon as the user edits the address."""
+        self._url_placeholder_active = False
         self.url_entry.configure(foreground=self.theme.palette["text"])
 
     def _normalize_url_entry(self, event=None):
-        """Add the secure default scheme when the user enters a bare hostname."""
+        """Restore the hint when empty, or add FTPS to a bare hostname."""
         value = self.url_entry.get().strip()
-        if value and not value.lower().startswith(("ftp://", "ftps://")):
+        if not value:
+            self.url_entry.delete(0, "end")
+            self.url_entry.insert(0, "ftps://")
+            self._url_placeholder_active = True
+            self.url_entry.configure(foreground=self.theme.palette["muted"])
+            return
+        self._url_placeholder_active = False
+        if not value.lower().startswith(("ftp://", "ftps://")):
             value = "ftps://" + value.lstrip("/")
             self.url_entry.delete(0, "end")
             self.url_entry.insert(0, value)
@@ -560,6 +570,10 @@ class FTPExplorerApp:
         return FTPClient(self.settings, passive=passive, secure=self.secure)
 
     def connect(self):
+        # A visible placeholder is not a server address and must never be parsed.
+        if self._url_placeholder_active:
+            self.url_entry.focus_set()
+            return
         # Normalize the address before parsing so a bare hostname is accepted.
         self._normalize_url_entry()
         try:
@@ -673,20 +687,19 @@ class FTPExplorerApp:
         dialog.grab_set()
         frame = ttk.Frame(dialog, padding=16)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text=self.tr("update_available", release["version"]),
-                  wraplength=360).pack(anchor="w", pady=(0, 10))
+        # Keep the version notice and release-notes action on one compact line.
         top_row = ttk.Frame(frame)
         top_row.pack(fill="x", pady=(0, 12))
-        ttk.Label(top_row, text=self.tr("update_dialog_hint"),
-                  style="Muted.TLabel").pack(side="left", anchor="w")
+        ttk.Label(top_row, text=self.tr("update_available", release["version"]),
+                  wraplength=250).pack(side="left", anchor="w")
         self.theme.create_button(
             top_row, text=self.tr("release_notes"),
             style="Quiet.TButton",
             command=lambda: self._open_changelog_page(release["version"]),
-        ).pack(side="right")
+        ).pack(side="left", padx=(12, 0))
         suppress = tk.BooleanVar(value=False)
         ttk.Checkbutton(frame, text=self.tr("dont_remind_week"),
-                        variable=suppress, style="Minimal.TCheckbutton").pack(anchor="w", pady=(0, 12))
+                        variable=suppress, style="Update.TCheckbutton").pack(anchor="w", pady=(0, 12))
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x")
 
