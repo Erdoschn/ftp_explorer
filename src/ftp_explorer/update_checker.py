@@ -101,7 +101,28 @@ def download_and_launch(release):
             if algorithm.lower() != "sha256" or digest.hexdigest().lower() != expected_hex.lower():
                 raise ValueError("Update failed SHA-256 integrity verification.")
         os.replace(temporary, target)
-        subprocess.Popen([str(target)], close_fds=True)
+        if sys.platform == "win32":
+            # Wait for the running app to exit, replace its executable, then restart it.
+            helper = folder / "apply_update.ps1"
+            helper.write_text(
+                "$ErrorActionPreference = 'Stop'\n"
+                "param([int]$ProcessId, [string]$DownloadedExe, [string]$InstalledExe)\n"
+                "try {\n"
+                "  Wait-Process -Id $ProcessId -ErrorAction SilentlyContinue\n"
+                "  Start-Sleep -Milliseconds 700\n"
+                "  Copy-Item -LiteralPath $DownloadedExe -Destination $InstalledExe -Force\n"
+                "  Start-Process -FilePath $InstalledExe\n"
+                "} catch { Start-Process -FilePath $DownloadedExe }\n",
+                encoding="utf-8",
+            )
+            flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            subprocess.Popen([
+                "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+                "-File", str(helper), "-ProcessId", str(os.getpid()),
+                "-DownloadedExe", str(target), "-InstalledExe", sys.executable,
+            ], close_fds=True, creationflags=flags)
+        else:
+            subprocess.Popen([str(target)], close_fds=True)
         return str(target)
     except Exception:
         try:
