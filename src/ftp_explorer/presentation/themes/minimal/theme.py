@@ -49,16 +49,35 @@ class _CanvasScrollbar:
         self.thumb_bounds = (top, bottom)
         pad = 3 if self.hovered else 4
         color = self.palette["scroll_hover"] if self.hovered else self.palette["scroll_thumb"]
-        self._rounded_rect(c, pad, top, width - pad, bottom, 3, color)
+        self._rounded_rect(c, pad, top, width - pad, bottom, 2, color)
 
     @staticmethod
     def _rounded_rect(canvas, x1, y1, x2, y2, radius, fill):
         r = min(radius, (x2 - x1) / 2, (y2 - y1) / 2)
-        points = [
-            x1+r,y1, x2-r,y1, x2,y1+r, x2,y2-r,
-            x2-r,y2, x1+r,y2, x1,y2-r, x1,y1+r,
+        # Sample cubic corner curves, retaining perfectly straight side segments.
+        k = 0.55228475
+        points = [x1+r, y1, x2-r, y1]
+        corners = [
+            ((x2-r, y1), (x2-r+k*r, y1), (x2, y1+r-k*r), (x2, y1+r)),
+            ((x2, y2-r), (x2, y2-r+k*r), (x2-r+k*r, y2), (x2-r, y2)),
+            ((x1+r, y2), (x1+r-k*r, y2), (x1, y2-r+k*r), (x1, y2-r)),
+            ((x1, y1+r), (x1, y1+r-k*r), (x1+r-k*r, y1), (x1+r, y1)),
         ]
-        canvas.create_polygon(points, smooth=True, splinesteps=16, fill=fill, outline="")
+        for p0, p1, p2, p3 in corners:
+            for step in range(1, 6):
+                t = step / 5
+                u = 1 - t
+                x = u**3*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t**3*p3[0]
+                y = u**3*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t**3*p3[1]
+                points.extend((x, y))
+            if p3 != corners[-1][3]:
+                if p3 == corners[0][3]:
+                    points.extend((x2, y2-r))
+                elif p3 == corners[1][3]:
+                    points.extend((x1+r, y2))
+                elif p3 == corners[2][3]:
+                    points.extend((x1, y1+r))
+        canvas.create_polygon(points, smooth=False, fill=fill, outline="")
 
     def _press(self, event):
         top, bottom = self.thumb_bounds
@@ -114,28 +133,27 @@ class ThemePack:
         self._images = {}
 
     def _checkbox_image(self, fill, outline, checked=False):
-        image = tk.PhotoImage(width=16, height=16)
-        image.put(self.palette["surface"], to=(0, 0, 16, 16))
-        for y in range(1, 15):
-            for x in range(1, 15):
-                # Rounded-square mask: a 3 px corner radius, never a circular control.
-                outside = False
-                if x < 4 and y < 4:
-                    outside = (x - 4) ** 2 + (y - 4) ** 2 > 9
-                elif x > 11 and y < 4:
-                    outside = (x - 11) ** 2 + (y - 4) ** 2 > 9
-                elif x < 4 and y > 11:
-                    outside = (x - 4) ** 2 + (y - 11) ** 2 > 9
-                elif x > 11 and y > 11:
-                    outside = (x - 11) ** 2 + (y - 11) ** 2 > 9
+        # Transparent 18 px rounded rectangle: straight horizontal/vertical edges,
+        # with only a restrained 3 px cubic-style corner radius.
+        width = height = 18
+        radius = 3
+        image = tk.PhotoImage(width=width, height=height)
+        for y in range(height):
+            for x in range(width):
+                dx = max(radius - x - 0.5, 0, x + 0.5 - (width - radius))
+                dy = max(radius - y - 0.5, 0, y + 0.5 - (height - radius))
+                outside = dx * dx + dy * dy > radius * radius
                 if outside:
-                    image.put(self.palette["surface"], (x, y))
-                elif x in (1, 14) or y in (1, 14):
-                    image.put(outline, (x, y))
-                else:
-                    image.put(fill, (x, y))
+                    image.transparency_set(x, y, True)
+                    continue
+                edge = (
+                    x < 1 or x >= width - 1 or y < 1 or y >= height - 1
+                )
+                image.put(outline if edge else fill, (x, y))
         if checked:
-            for x, y in ((4, 8), (5, 9), (6, 10), (7, 9), (8, 8), (9, 7), (10, 6), (11, 5)):
+            # Crisp, centered checkmark; no bevel, shadow, or raised edge.
+            for x, y in ((4, 9), (5, 10), (6, 11), (7, 10),
+                         (8, 9), (9, 8), (10, 7), (11, 6), (12, 5)):
                 image.put("#FFFFFF", (x, y))
         return image
 
@@ -161,6 +179,10 @@ class ThemePack:
         style.configure("Path.TLabel", background=p["surface"], foreground=p["accent"], font=("Segoe UI", 10))
         style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("Segoe UI", 9))
         style.configure("TEntry", padding=(11, 9), fieldbackground=p["surface"], bordercolor=p["border"])
+        style.configure("Minimal.TCombobox", padding=(9, 7), fieldbackground=p["surface"],
+                        background=p["surface_muted"], bordercolor=p["border"], arrowcolor=p["muted"])
+        style.map("Minimal.TCombobox", fieldbackground=[("readonly", p["surface"])],
+                  bordercolor=[("focus", p["accent"])], background=[("active", p["surface_muted"])])
         style.map("TEntry", bordercolor=[("focus", p["accent"])])
         style.configure("TButton", padding=(12, 8), borderwidth=0, background=p["surface_muted"])
         style.map("TButton", background=[("active", "#E7EBF0"), ("disabled", p["surface_muted"])])
@@ -221,13 +243,30 @@ class ThemePack:
         def redraw(event):
             canvas.delete("card-shape")
             width, height = max(event.width, 1), max(event.height, 1)
-            radius = min(9, width / 2, height / 2)
-            points = [
-                radius, 1, width-radius, 1, width-1, radius,
-                width-1, height-radius, width-radius, height-1,
-                radius, height-1, 1, height-radius, 1, radius,
+            radius = min(7, width / 2, height / 2)
+            # The sides remain straight; only the four corners use cubic curves.
+            k = 0.55228475
+            points = [radius, 1, width-radius, 1]
+            corners = [
+                ((width-radius, 1), (width-radius+k*radius, 1), (width-1, radius-k*radius), (width-1, radius)),
+                ((width-1, height-radius), (width-1, height-radius+k*radius), (width-radius+k*radius, height-1), (width-radius, height-1)),
+                ((radius, height-1), (radius-k*radius, height-1), (1, height-radius+k*radius), (1, height-radius)),
+                ((1, radius), (1, radius-k*radius), (radius-k*radius, 1), (radius, 1)),
             ]
-            canvas.create_polygon(points, smooth=True, splinesteps=20,
+            for p0, p1, p2, p3 in corners:
+                for step in range(1, 6):
+                    t = step / 5
+                    u = 1 - t
+                    x = u**3*p0[0] + 3*u*u*t*p1[0] + 3*u*t*t*p2[0] + t**3*p3[0]
+                    y = u**3*p0[1] + 3*u*u*t*p1[1] + 3*u*t*t*p2[1] + t**3*p3[1]
+                    points.extend((x, y))
+                if p3 == corners[0][3]:
+                    points.extend((width-1, height-radius))
+                elif p3 == corners[1][3]:
+                    points.extend((radius, height-1))
+                elif p3 == corners[2][3]:
+                    points.extend((1, radius))
+            canvas.create_polygon(points, smooth=False,
                                   fill=self.palette["surface"], outline=self.palette["border"],
                                   width=1, tags="card-shape")
             canvas.tag_lower("card-shape")
