@@ -7,12 +7,17 @@ import os
 import re
 import ssl
 import tempfile
+import threading
 from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
 
 class FTPSUnavailable(RuntimeError):
     """Server explicitly rejected AUTH TLS; safe to offer a user-confirmed fallback."""
+
+
+class DownloadCancelled(Exception):
+    """Raised when the user cancels a file transfer at a data-block boundary."""
 
 
 @dataclass(frozen=True)
@@ -186,10 +191,17 @@ class FTPClient:
             ) from list_error
         return [entry for line in lines if (entry := parse_list_line(line)) is not None]
 
-    def download_file(self, remote_directory: str, filename: str, destination: str, progress_callback=None, total_size_hint=None) -> str:
-        """Download atomically; leave the destination untouched if transfer fails.
+    def download_file(
+        self, remote_directory: str, filename: str, destination: str,
+        progress_callback=None, total_size_hint=None,
+        pause_event: threading.Event | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> str:
+        """Download atomically, supporting pause and cancellation between data blocks.
 
-        progress_callback, when supplied, receives (transferred_bytes, total_bytes).
+        progress_callback receives (transferred_bytes, total_bytes). A cleared
+        pause_event suspends consumption of incoming blocks; cancel_event aborts
+        the transfer and removes the temporary file without replacing destination.
         """
         ftp = self._require_connection()
         if any(char in filename for char in ("\\r", "\\n", "\\x00")):
@@ -217,6 +229,13 @@ class FTPClient:
             with open(temporary_path, "wb") as output:
                 def write_block(block):
                     nonlocal transferred
+                    # Wait without touching Tk or the FTP control socket. The worker
+                    # resumes as soon as the UI sets pause_event again.
+                    while pause_event is not None and not pause_event.wait(timeout=0.1):
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelled("Download cancelled by user")
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise DownloadCancelled("Download cancelled by user")
                     output.write(block)
                     transferred += len(block)
                     if progress_callback:
