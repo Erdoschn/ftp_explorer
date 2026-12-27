@@ -634,7 +634,7 @@ class FTPExplorerApp:
 
     def _close_update_progress(self):
         """Close the updater window after download, verification, or an error."""
-        dialog, self.update_progress_dialog = self.update_progress_dialog, None
+        dialog, self.update_progress_dialog = getattr(self, "update_progress_dialog", None), None
         if dialog is not None:
             try:
                 if dialog.winfo_exists():
