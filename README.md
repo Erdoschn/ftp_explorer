@@ -17,7 +17,7 @@ A lightweight desktop FTP browser built with Python and Tkinter. The interface s
 
 ## Download for Windows
 
-Open the repository's **Releases** page and download `FTPExplorer.exe` from the latest release. The executable is a portable single-file application; it does not currently use an installer wizard. Selecting Install now downloads and launches the new portable executable from the user's application-data Updates folder; it does not overwrite the currently running executable.
+Open the repository's **Releases** page and download `FTPExplorer.exe` from the latest release. The executable is a portable single-file application; it does not currently use an installer wizard. Selecting Install now downloads and launches the new portable executable from the user's application-data Updates folder; it waits for the current app to exit, replaces the existing executable, and restarts it. If replacement is blocked by permissions, it launches the downloaded copy instead.
 
 Every push to `main` also builds an EXE artifact in GitHub Actions. Version tags such as `v0.1.0` trigger a GitHub Release containing the Windows executable.
 
