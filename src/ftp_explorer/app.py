@@ -237,12 +237,9 @@ class FTPExplorerApp:
         )
         for col in ("name", "type", "size", "modified"):
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
-        # All four heading separators are draggable; minimums preserve readability.
-        # Keep the filename column compact; let the date column absorb spare width.
-        self.tree.column("name", width=280, minwidth=130, anchor="w", stretch=True)
-        self.tree.column("type", width=140, minwidth=100, anchor="w", stretch=False)
-        self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
-        self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=False)
+        # Configure fixed metadata columns and a filename column that fills the
+        # remaining Treeview width as the application window is resized.
+        self._configure_file_columns()
         self._restore_column_widths()
         self.tree.bind("<ButtonRelease-1>", self._save_column_widths, add="+")
         scrollbar = self.theme.create_scrollbar(table, orient="vertical", command=self.tree.yview)
@@ -284,6 +281,13 @@ class FTPExplorerApp:
         self.log_title.config(text=self.tr("connection_log"))
         self._update_sort_headings()
         self._update_status()
+
+    def _configure_file_columns(self):
+        """Keep metadata columns readable and let the filename use remaining width."""
+        self.tree.column("name", width=280, minwidth=130, anchor="w", stretch=True)
+        self.tree.column("type", width=140, minwidth=100, anchor="w", stretch=False)
+        self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
+        self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=False)
 
     def _restore_column_widths(self):
         saved = load_preferences().get("column_widths", {})
