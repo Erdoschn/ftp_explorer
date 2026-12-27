@@ -18,11 +18,14 @@ API = f"https://api.github.com/repos/{REPO}/releases/latest"
 ROOT = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / ".local" / "share")) / "FTPExplorer"
 SETTINGS = ROOT / "settings.json"
 ASSET_HOSTS = {"github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"}
+MAX_UPDATE_BYTES = 250 * 1024 * 1024
+STABLE_VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
+SHA256_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 
 
 def _version(value):
-    parts = re.findall(r"\d+", value)
-    return tuple(int(part) for part in parts[:4]) if parts else (0,)
+    match = STABLE_VERSION.fullmatch(str(value))
+    return tuple(int(part) for part in match.group(1).split(".")) if match else (0,)
 
 
 def _settings():
@@ -48,16 +51,35 @@ def check_latest_release():
     })
     with urllib.request.urlopen(request, timeout=8) as response:
         release = json.loads(response.read(1_000_000).decode("utf-8"))
-    version = str(release.get("tag_name", "")).lstrip("vV")
-    if not version or _version(version) <= _version(__version__):
+
+    tag = str(release.get("tag_name", ""))
+    match = STABLE_VERSION.fullmatch(tag)
+    if not match:
         return None
+    version = match.group(1)
+    if _version(version) <= _version(__version__):
+        return None
+
+    release_url = release.get("html_url", f"https://github.com/{REPO}/releases/latest")
+    parsed_release_url = urllib.parse.urlparse(release_url)
+    if parsed_release_url.scheme != "https" or parsed_release_url.netloc.lower() != "github.com":
+        release_url = f"https://github.com/{REPO}/releases/latest"
+
     asset = next((a for a in release.get("assets", []) if a.get("name") == "FTPExplorer.exe"), None)
+    asset_url = asset.get("browser_download_url") if asset else None
+    digest = asset.get("digest") if asset else None
+
+    # Do not silently install an asset without a GitHub-provided SHA-256 digest.
+    if not isinstance(digest, str) or not SHA256_DIGEST.fullmatch(digest):
+        asset_url = None
+        digest = None
+
     return {
         "version": version,
-        "url": release.get("html_url", f"https://github.com/{REPO}/releases/latest"),
+        "url": release_url,
         "notes": str(release.get("body", "")),
-        "asset_url": asset.get("browser_download_url") if asset else None,
-        "digest": asset.get("digest") if asset else None,
+        "asset_url": asset_url,
+        "digest": digest,
     }
 
 
@@ -71,14 +93,23 @@ def download_and_launch(release):
     if not getattr(sys, "frozen", False):
         open_release_page(release["url"])
         return release["url"]
+
+    version = release.get("version", "")
+    if not STABLE_VERSION.fullmatch(version):
+        raise ValueError("Update version is invalid.")
+    expected = release.get("digest")
+    if not isinstance(expected, str) or not SHA256_DIGEST.fullmatch(expected):
+        raise ValueError("Update has no valid GitHub SHA-256 digest; automatic installation was blocked.")
+
     url = release.get("asset_url") or ""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.netloc.lower() not in ASSET_HOSTS:
         raise ValueError("Update URL is not an approved HTTPS GitHub release asset.")
+
     ROOT.mkdir(parents=True, exist_ok=True)
     folder = ROOT / "Updates"
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / f"FTPExplorer-{release['version']}.exe"
+    target = folder / f"FTPExplorer-{version}.exe"
     import tempfile
     fd, temporary = tempfile.mkstemp(prefix="ftp-update-", suffix=".part", dir=folder)
     os.close(fd)
@@ -89,20 +120,26 @@ def download_and_launch(release):
             final = urllib.parse.urlparse(response.geturl())
             if final.scheme != "https" or final.netloc.lower() not in ASSET_HOSTS:
                 raise ValueError("Update redirected outside approved GitHub HTTPS hosts.")
+            content_length = response.headers.get("Content-Length")
+            if content_length and int(content_length) > MAX_UPDATE_BYTES:
+                raise ValueError("Update exceeds the maximum permitted download size.")
+            total = 0
             while True:
                 chunk = response.read(1024 * 1024)
                 if not chunk:
                     break
+                total += len(chunk)
+                if total > MAX_UPDATE_BYTES:
+                    raise ValueError("Update exceeds the maximum permitted download size.")
                 digest.update(chunk)
                 out.write(chunk)
-        expected = release.get("digest")
-        if expected:
-            algorithm, _, expected_hex = expected.partition(":")
-            if algorithm.lower() != "sha256" or digest.hexdigest().lower() != expected_hex.lower():
-                raise ValueError("Update failed SHA-256 integrity verification.")
+
+        algorithm, _, expected_hex = expected.partition(":")
+        if algorithm.lower() != "sha256" or digest.hexdigest().lower() != expected_hex.lower():
+            raise ValueError("Update failed SHA-256 integrity verification.")
+
         os.replace(temporary, target)
         if sys.platform == "win32":
-            # Wait for the running app to exit, replace its executable, then restart it.
             helper = folder / "apply_update.ps1"
             helper.write_text(
                 "param([int]$ProcessId, [string]$DownloadedExe, [string]$InstalledExe)\n"
