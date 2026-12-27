@@ -285,7 +285,7 @@ class ThemePack:
         style.configure("Section.TLabel", font=("Segoe UI Semibold", 11), background=p["surface"])
         style.configure("Muted.TLabel", background=p["surface"], foreground=p["muted"])
         style.configure("Path.TLabel", background=p["surface"], foreground=p["accent"], font=("Segoe UI", 10))
-        style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("Segoe UI", 9))
+        style.configure("Status.TLabel", background=p["window"], foreground=p["muted"], font=("Segoe UI", 12, "bold"))
         style.configure("TEntry", padding=(11, 9), fieldbackground=p["surface"], bordercolor=p["border"])
         style.configure("Minimal.TCombobox", padding=(9, 7), fieldbackground=p["surface"],
                         background=p["surface_muted"], bordercolor=p["border"], arrowcolor=p["muted"])
