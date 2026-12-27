@@ -324,7 +324,7 @@ class FTPExplorerApp:
                 key = "operation_failed"
                 color = self.theme.palette["danger"]
             elif self.connected:
-                key = "connected_plain" if not self.secure else "connected"
+                key = "connected"
                 color = self.theme.palette["success"]
             else:
                 key = "disconnected"
