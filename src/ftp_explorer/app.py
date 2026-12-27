@@ -357,6 +357,10 @@ class FTPExplorerApp:
         if self.ftp_client is None or self.ftp_client.ftp is None:
             self.ftp_client = self._client(passive)
             self.ftp_client.connect()
+        else:
+            # Apply a changed passive-mode preference without a new TLS login.
+            self.ftp_client.passive = passive
+            self.ftp_client.ftp.set_pasv(passive)
         return self.ftp_client
 
     def _list_task(self, path, passive):
