@@ -18,7 +18,7 @@ A lightweight desktop FTP browser built with Python and Tkinter. The interface u
 ## Download for Windows
 The project publishes one file only: **`FTPExplorer.exe`**. Download it and run it directly; no installer or ZIP wrapper is provided.
 
-Every push to `main` builds the standalone Windows executable as a GitHub Actions artifact. Version tags such as `v0.2.0` trigger a GitHub Release containing the same standalone EXE. The built-in updater also updates this executable in place, so keep it in a writable folder.
+Every push to `main` builds the standalone Windows executable and publishes it to the versioned GitHub Release named by `src/ftp_explorer/__init__.py`. Increment the application version for a new release. The built-in updater checks GitHub Releases, verifies the asset SHA-256 digest, and can either install the update or download the standalone EXE to the Windows Desktop.
 
 ## Run from source
 Python 3.10 or later is recommended. Tkinter is included with most standard Windows Python installations.
