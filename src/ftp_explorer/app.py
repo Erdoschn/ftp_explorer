@@ -202,6 +202,7 @@ class FTPExplorerApp:
         self.download_progress.pack(side="left", fill="x", expand=True)
         self.progress_frame.pack(fill="x", pady=(0, 10))
         self.progress_frame.pack_forget()
+        self.update_progress_dialog = None
 
         self.path_card, path_content = self.theme.create_card(content, padding=(14, 10))
         self.path_card.pack(fill="x", pady=(0, 10))
@@ -414,6 +415,9 @@ class FTPExplorerApp:
                 if event == "progress":
                     self._update_download_progress(*data)
                     continue
+                if event == "update_progress":
+                    self._update_update_progress(*data)
+                    continue
                 if event in {"success", "error"}:
                     self.busy = False
                     self._update_status()
@@ -428,10 +432,12 @@ class FTPExplorerApp:
                 elif event == "update_available":
                     self._show_update_dialog(data)
                 elif event == "update_ready":
+                    self._close_update_progress()
                     self.log(self.tr("update_downloaded", data))
                     if getattr(sys, "frozen", False):
                         self.root.destroy()
                 elif event == "update_saved":
+                    self._close_update_progress()
                     messagebox.showinfo(self.tr("update_title"), self.tr("update_saved", data))
                 elif event == "update_check_none":
                     messagebox.showinfo(self.tr("update_title"), self.tr("up_to_date"))
@@ -439,6 +445,7 @@ class FTPExplorerApp:
                     if result:
                         messagebox.showerror(self.tr("update_title"), self.tr("update_check_failed", data))
                 elif event == "update_error":
+                    self._close_update_progress()
                     messagebox.showerror(self.tr("update_title"), str(data))
                 elif isinstance(data, FTPSUnavailable):
                     self._offer_plain_ftp_fallback(data)
@@ -581,15 +588,77 @@ class FTPExplorerApp:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
 
+    def _show_update_progress(self, version):
+        """Show download state in a dedicated window without blocking Tk's event loop."""
+        self._close_update_progress()
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.tr("update_title"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: None)
+        frame = ttk.Frame(dialog, padding=18)
+        frame.pack(fill="both", expand=True)
+        self.update_progress_label = ttk.Label(
+            frame, text=self.tr("update_progress_start", version), style="Muted.TLabel",
+        )
+        self.update_progress_label.pack(fill="x", pady=(0, 10))
+        self.update_progress_bar = ttk.Progressbar(frame, mode="indeterminate", length=360)
+        self.update_progress_bar.pack(fill="x")
+        self.update_progress_bar.start(12)
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{x}+{y}")
+        self.update_progress_dialog = dialog
+
+    def _update_update_progress(self, transferred, total):
+        """Render byte progress; use an animated bar when the server omits Content-Length."""
+        if self.update_progress_dialog is None or not self.update_progress_dialog.winfo_exists():
+            return
+        if total > 0:
+            self.update_progress_bar.stop()
+            self.update_progress_bar.configure(mode="determinate", maximum=total)
+            self.update_progress_bar["value"] = min(transferred, total)
+            percent = min(100.0, transferred * 100.0 / total)
+            self.update_progress_label.config(
+                text=self.tr("update_progress_bytes", self._format_bytes(transferred),
+                             self._format_bytes(total), percent),
+            )
+        else:
+            if self.update_progress_bar.cget("mode") != "indeterminate":
+                self.update_progress_bar.configure(mode="indeterminate")
+                self.update_progress_bar.start(12)
+            self.update_progress_label.config(
+                text=self.tr("update_progress_unknown", self._format_bytes(transferred)),
+            )
+
+    def _close_update_progress(self):
+        """Close the updater window after download, verification, or an error."""
+        dialog, self.update_progress_dialog = self.update_progress_dialog, None
+        if dialog is not None:
+            try:
+                if dialog.winfo_exists():
+                    self.update_progress_bar.stop()
+                    dialog.destroy()
+            except tk.TclError:
+                pass
+
     def _download_update_to_desktop(self, release):
         if not release.get("asset_url"):
             from .update_checker import open_release_page
             open_release_page(release["url"])
             return
 
+        self._show_update_progress(release["version"])
+
         def worker():
             try:
-                path = download_release_to_desktop(release)
+                path = download_release_to_desktop(
+                    release,
+                    progress_callback=lambda transferred, total: self.events.put(
+                        ("update_progress", (transferred, total), None)
+                    ),
+                )
                 self.events.put(("update_saved", path, None))
             except Exception as exc:
                 self.events.put(("update_error", exc, None))
@@ -601,10 +670,16 @@ class FTPExplorerApp:
             open_release_page(release["url"])
             return
         self.log(self.tr("downloading_update", release["version"]))
+        self._show_update_progress(release["version"])
 
         def worker():
             try:
-                path = download_and_launch(release)
+                path = download_and_launch(
+                    release,
+                    progress_callback=lambda transferred, total: self.events.put(
+                        ("update_progress", (transferred, total), None)
+                    ),
+                )
                 self.events.put(("update_ready", path, None))
             except Exception as exc:
                 self.events.put(("update_error", exc, None))
