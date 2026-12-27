@@ -7,7 +7,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
+from .ftp_client import FTPClient, DownloadCancelled, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
 from .sorting import sort_entries_by
 from .update_checker import (
@@ -40,6 +40,9 @@ class FTPExplorerApp:
         self._url_placeholder_active = True
         self._indicator_phase = False
         self._indicator_after_id = None
+        self._download_pause_event = None
+        self._download_cancel_event = None
+        self._download_paused = False
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
@@ -182,8 +185,10 @@ class FTPExplorerApp:
         self.url_label.pack(anchor="w", pady=(0, 5))
         connect_row = ttk.Frame(connection_content, style="Card.TFrame")
         connect_row.pack(fill="x")
-        self.url_entry = ttk.Entry(connect_row, width=38)
-        self.url_entry.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        self.url_entry = ttk.Entry(connect_row, width=40)
+        # Keep the address field at a stable character width; status/buttons must not
+        # cause it to jump as their labels or progress indicators change.
+        self.url_entry.pack(side="left", padx=(0, 12))
         self.url_entry.insert(0, "ftps://")
         self.url_entry.configure(foreground=self.theme.palette["muted"])
         self.url_entry.bind("<FocusIn>", self._activate_url_entry)
@@ -224,6 +229,16 @@ class FTPExplorerApp:
         self.progress_label.pack(side="left", padx=(0, 10))
         self.download_progress = ttk.Progressbar(progress_content, mode="determinate", maximum=100)
         self.download_progress.pack(side="left", fill="x", expand=True)
+        self.download_cancel_button = self.theme.create_button(
+            progress_content, text=self.tr("cancel_download"),
+            style="Quiet.TButton", command=self._cancel_download,
+        )
+        self.download_cancel_button.pack(side="right", padx=(8, 0))
+        self.download_pause_button = self.theme.create_button(
+            progress_content, text=self.tr("pause_download"),
+            style="Quiet.TButton", command=self._toggle_download_pause,
+        )
+        self.download_pause_button.pack(side="right", padx=(8, 0))
         self.progress_frame.pack(fill="x", pady=(0, 10))
         self.progress_frame.pack_forget()
         self.update_progress_dialog = None
@@ -318,6 +333,8 @@ class FTPExplorerApp:
         self.connect_button.config(text=self.tr("connect"))
         self.disconnect_button.config(text=self.tr("disconnect"))
         self.download_button.config(text=self.tr("download"))
+        self.download_pause_button.config(text=self.tr("resume_download" if self._download_paused else "pause_download"))
+        self.download_cancel_button.config(text=self.tr("cancel_download"))
         self.path_title.config(text=self.tr("remote_path"))
         self.files_title.config(text=self.tr("remote_files"))
         self.files_hint_label.config(text=self.tr("files_hint"))
@@ -358,10 +375,9 @@ class FTPExplorerApp:
             self.log(self.tr("error_prefix", exc))
 
     def _set_indicator(self, color):
-        """Draw the circular connection lamp and a small specular highlight."""
+        """Draw a solid, uniform-color connection lamp without decorative highlights."""
         self.status_indicator.delete("all")
-        self.status_indicator.create_oval(1, 1, 13, 13, fill=color, outline="")
-        self.status_indicator.create_oval(3, 2, 7, 5, fill="#FFFFFF", outline="")
+        self.status_indicator.create_oval(1, 1, 13, 13, fill=color, outline=color)
 
     def _animate_connecting_indicator(self):
         """Pulse the amber lamp while a connection attempt is in progress."""
@@ -410,7 +426,38 @@ class FTPExplorerApp:
             self.status.config(foreground=text_color, text=self.tr(key))
             self.status_warning.config(text="")
 
+    def _toggle_download_pause(self):
+        """Pause at the next FTP data block boundary, or resume the waiting worker."""
+        if self._download_pause_event is None or self._download_cancel_event is None:
+            return
+        if self._download_paused:
+            self._download_paused = False
+            self._download_pause_event.set()
+            self.download_pause_button.config(text=self.tr("pause_download"))
+            self.operation_status = "downloading_file"
+        else:
+            self._download_paused = True
+            self._download_pause_event.clear()
+            self.download_pause_button.config(text=self.tr("resume_download"))
+            self.operation_status = "download_paused"
+        self._update_status()
+
+    def _cancel_download(self):
+        """Request cancellation and release a paused worker so it can clean up."""
+        if self._download_cancel_event is None:
+            return
+        self._download_cancel_event.set()
+        if self._download_pause_event is not None:
+            self._download_pause_event.set()
+        self.download_pause_button.config(state="disabled")
+        self.download_cancel_button.config(text=self.tr("canceling_download"), state="disabled")
+        self.operation_status = "canceling_download"
+        self._update_status()
+
     def _start_download_progress(self):
+        self._download_paused = False
+        self.download_pause_button.config(text=self.tr("pause_download"), state="normal")
+        self.download_cancel_button.config(text=self.tr("cancel_download"), state="normal")
         self.download_progress.stop()
         self.download_progress.configure(mode="determinate", maximum=100)
         self.download_progress["value"] = 0
@@ -436,6 +483,11 @@ class FTPExplorerApp:
 
     def _hide_download_progress(self):
         self.download_progress.stop()
+        self._download_paused = False
+        self._download_pause_event = None
+        self._download_cancel_event = None
+        self.download_pause_button.config(text=self.tr("pause_download"), state="normal")
+        self.download_cancel_button.config(text=self.tr("cancel_download"), state="normal")
         self.progress_frame.pack_forget()
 
     @staticmethod
@@ -552,6 +604,11 @@ class FTPExplorerApp:
                 elif event == "update_error":
                     self._close_update_progress()
                     messagebox.showerror(self.tr("update_title"), str(data))
+                elif isinstance(data, DownloadCancelled):
+                    self._hide_download_progress()
+                    self.status_error = False
+                    self.log(self.tr("download_cancelled"))
+                    self._update_status()
                 elif isinstance(data, FTPSUnavailable):
                     self._offer_plain_ftp_fallback(data)
                 else:
@@ -991,11 +1048,20 @@ class FTPExplorerApp:
         return self.items.get(selection[0]) if selection else None
 
     def open_selected(self, event=None):
+        # Tk may deliver the double-click before selection state is refreshed;
+        # explicitly select the row under the pointer before dispatching the action.
+        if event is not None:
+            row = self.tree.identify_row(event.y)
+            if row:
+                self.tree.selection_set(row)
         item = self.selected_item()
-        if not item or item.get("type") != "Folder":
+        if not item:
             return
-        path = self.current_path.rstrip("/") + "/" + item["name"]
-        self.change_directory(path or "/")
+        if item.get("type") == "Folder":
+            path = self.current_path.rstrip("/") + "/" + item["name"]
+            self.change_directory(path or "/")
+        elif item.get("type") == "File":
+            self.download()
 
     def change_directory(self, path):
         if not self.connected:
@@ -1031,6 +1097,10 @@ class FTPExplorerApp:
             return
         self.log(self.tr("downloading", filename))
 
+        self._download_pause_event = threading.Event()
+        self._download_pause_event.set()
+        self._download_cancel_event = threading.Event()
+
         def task(passive, report_progress):
             client = self._active_client(passive)
             try:
@@ -1038,6 +1108,8 @@ class FTPExplorerApp:
                     self.current_path, filename, destination,
                     progress_callback=report_progress,
                     total_size_hint=item.get("size"),
+                    pause_event=self._download_pause_event,
+                    cancel_event=self._download_cancel_event,
                 )
             except Exception:
                 self._close_session()
