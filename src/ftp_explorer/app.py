@@ -1082,6 +1082,10 @@ class FTPExplorerApp:
         self.change_directory(parent)
 
     def download(self):
+        # Avoid opening a save dialog or showing a progress row when another FTP
+        # operation already owns the serialized connection worker.
+        if self.busy:
+            return
         item = self.selected_item()
         if not item:
             messagebox.showinfo(self.tr("download"), self.tr("select_file"))
