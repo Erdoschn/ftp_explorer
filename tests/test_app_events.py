@@ -82,7 +82,7 @@ class FileColumnSizingTests(unittest.TestCase):
     def test_restore_clamps_legacy_name_column_width(self, _load_preferences):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.tree = Mock()
-        app.tree.column.side_effect = lambda name, option: 300 if option == "width" else None
+        app.tree.column.side_effect = lambda name, *args, **kwargs: 300 if args else None
 
         app._restore_column_widths()
 
