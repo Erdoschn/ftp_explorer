@@ -510,7 +510,7 @@ class FTPExplorerApp:
             dialog.destroy()
             self._install_update(release)
 
-        self.theme.create_button(buttons, text=self.tr("install_now"), command=install).pack(side="right", padx=(6, 0))
+        self.theme.create_button(buttons, text=self.tr("install_now"), style="Accent.TButton", command=install).pack(side="right", padx=(6, 0))
         self.theme.create_button(buttons, text=self.tr("later"), command=later).pack(side="right")
         dialog.protocol("WM_DELETE_WINDOW", later)
         dialog.update_idletasks()
