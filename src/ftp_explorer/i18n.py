@@ -105,7 +105,7 @@ TEXT = {
     "install_now": ("Install now", "现在安装"),
     "later": ("Later", "稍后安装"),
     "downloading_update": ("Downloading update {} ...", "正在下载更新 {} ..."),
-    "update_downloaded": ("Update downloaded and launched: {}", "更新已下载并启动：{}"),
+    "update_downloaded": ("Verified update staged; restarting application: {}", "更新文件已验证，正在替换并重启：{}"),
     "update_progress_start": ("Downloading version {}...", "正在下载版本 {}..."),
     "update_progress_bytes": ("{} / {} ({:.1f}%)", "{} / {}（{:.1f}%）"),
     "update_progress_unknown": ("Downloaded {}; waiting for the server to finish...", "已下载 {}；正在等待服务器完成传输..."),
