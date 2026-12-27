@@ -173,8 +173,13 @@ class FTPExplorerApp:
         self.download_button = self.theme.create_button(toolbar, text=self.tr("download"),
                                           style="Accent.TButton", command=self.download)
         self.download_button.pack(side="right")
-        self.status = ttk.Label(toolbar, text=self.tr("disconnected"), style="Status.TLabel")
-        self.status.pack(side="right", padx=(0, 14))
+        self.status_frame = ttk.Frame(toolbar)
+        self.status_frame.pack(side="right", padx=(0, 14))
+        self.status = ttk.Label(self.status_frame, text="", style="Status.TLabel")
+        self.status.pack(side="left")
+        self.status_spinner = ttk.Progressbar(
+            self.status_frame, mode="indeterminate", length=54, style="Horizontal.TProgressbar",
+        )
 
         self.progress_frame, progress_content = self.theme.create_card(content, padding=10)
         self.progress_label = ttk.Label(progress_content, text="", style="Muted.TLabel")
@@ -278,8 +283,20 @@ class FTPExplorerApp:
             self.log(self.tr("error_prefix", exc))
 
     def _update_status(self):
-        key = "working" if self.busy else ("connected" if self.connected else "disconnected")
-        self.status.config(text=self.tr(key))
+        if self.busy:
+            key = "working"
+            self.status.config(foreground=self.theme.palette["accent"])
+            if not self.status_spinner.winfo_manager():
+                self.status_spinner.pack(side="left", padx=(9, 0))
+                self.status_spinner.start(12)
+        else:
+            key = "connected_plain" if self.connected and not self.secure else (
+                "connected" if self.connected else "disconnected"
+            )
+            self.status_spinner.stop()
+            self.status_spinner.pack_forget()
+            self.status.config(foreground=self.theme.palette["muted"])
+        self.status.config(text=self.tr("status_prefix", self.tr(key)))
 
     def _start_download_progress(self):
         self.download_progress.stop()
@@ -436,14 +453,11 @@ class FTPExplorerApp:
         self._run_async(task, done)
 
     def _offer_plain_ftp_fallback(self, error):
-        if not messagebox.askyesno(
-            self.tr("ftps_unavailable_title"),
-            self.tr("ftps_fallback_warning", error),
-            icon="warning",
-        ):
-            self.log(self.tr("fallback_declined"))
-            return
+        # Downgrade only after the server explicitly rejects AUTH TLS.
+        # The user requested an automatic retry; make the loss of encryption visible.
         self.secure = False
+        self.connected = False
+        self.log(self.tr("fallback_auto", error))
         self.log(self.tr("fallback_plain_ftp"))
         self.connect_button.config(state="disabled")
 
