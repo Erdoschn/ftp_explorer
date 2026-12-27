@@ -6,9 +6,10 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .ftp_client import FTPClient, parse_ftp_url
+from .ftp_client import FTPClient, FTPSUnavailable, parse_ftp_url
 from .i18n import translate
 from .sorting import sort_entries
+from .update_checker import check_latest_release, download_and_launch, save_update_snooze
 
 
 class FTPExplorerApp:
@@ -20,6 +21,7 @@ class FTPExplorerApp:
         self.current_path = "/"
         self.connected = False
         self.busy = False
+        self.secure = True
         self.passive_var = tk.BooleanVar(value=True)
         self.language_var = tk.StringVar(value="English")
         self.entries = []
@@ -27,6 +29,7 @@ class FTPExplorerApp:
         self.modified_sort_desc = None
         self._build_ui()
         self.root.after(100, self._process_events)
+        self.root.after(1800, self._check_updates_async)
 
     def tr(self, key, *args):
         return translate(key, self.language, *args)
@@ -143,7 +146,7 @@ class FTPExplorerApp:
             try:
                 self.events.put(("success", callback, task(passive)))
             except Exception as exc:
-                self.events.put(("error", str(exc), None))
+                self.events.put(("error", exc, None))
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -159,7 +162,16 @@ class FTPExplorerApp:
                     except Exception as exc:
                         self.log(self.tr("interface_error", exc))
                         self.status.config(text=self.tr("operation_failed"))
+                elif event == "update_available":
+                    self._show_update_dialog(data)
+                elif event == "update_ready":
+                    self.log(self.tr("update_downloaded", data))
+                elif event == "update_check_error":
+                    pass
+                elif isinstance(data, FTPSUnavailable):
+                    self._offer_plain_ftp_fallback(data)
                 else:
+                    self.connect_button.config(state="normal")
                     self.log(self.tr("error_prefix", data))
                     self.status.config(text=self.tr("operation_failed"))
         except queue.Empty:
@@ -169,7 +181,7 @@ class FTPExplorerApp:
     def _client(self, passive):
         if self.settings is None:
             raise RuntimeError("FTP connection settings are missing")
-        return FTPClient(self.settings, passive=passive)
+        return FTPClient(self.settings, passive=passive, secure=self.secure)
 
     def connect(self):
         try:
@@ -178,7 +190,8 @@ class FTPExplorerApp:
             messagebox.showerror(self.tr("invalid_url"), str(exc))
             return
         self.current_path = self.settings.initial_path
-        self.log(self.tr("connecting", self.settings.host, self.settings.port))
+        self.secure = True
+        self.log(self.tr("connecting_ftps", self.settings.host, self.settings.port))
 
         def task(passive):
             with self._client(passive) as client:
@@ -188,10 +201,100 @@ class FTPExplorerApp:
             self.connected = True
             self._show_entries(entries)
             self.log(self.tr("login_success"))
+            self.log(self.tr("connection_security", "FTPS" if self.secure else "FTP"))
             self.log(self.tr("current_directory", self.current_path))
             self._update_status()
 
         self._run_async(task, done)
+
+    def _offer_plain_ftp_fallback(self, error):
+        if not messagebox.askyesno(
+            self.tr("ftps_unavailable_title"),
+            self.tr("ftps_fallback_warning", error),
+            icon="warning",
+        ):
+            self.log(self.tr("fallback_declined"))
+            return
+        self.secure = False
+        self.log(self.tr("fallback_plain_ftp"))
+        self.connect_button.config(state="disabled")
+
+        def task(passive):
+            with self._client(passive) as client:
+                return client.list_directory(self.current_path)
+
+        def done(entries):
+            self.connect_button.config(state="normal")
+            self.connected = True
+            self._show_entries(entries)
+            self.log(self.tr("login_success"))
+            self.log(self.tr("connection_security", "FTP"))
+            self.log(self.tr("current_directory", self.current_path))
+            self._update_status()
+
+        self._run_async(task, done)
+
+    def _check_updates_async(self):
+        def worker():
+            try:
+                release = check_latest_release()
+                if release:
+                    self.events.put(("update_available", release, None))
+            except Exception as exc:
+                self.events.put(("update_check_error", exc, None))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _show_update_dialog(self, release):
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.tr("update_title"))
+        dialog.transient(self.root)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+        frame = ttk.Frame(dialog, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=self.tr("update_available", release["version"]),
+                  wraplength=360).pack(anchor="w", pady=(0, 10))
+        ttk.Label(frame, text=release.get("notes", "")[:500],
+                  wraplength=360).pack(anchor="w", pady=(0, 12))
+        suppress = tk.BooleanVar(value=False)
+        ttk.Checkbutton(frame, text=self.tr("dont_remind_week"),
+                        variable=suppress).pack(anchor="w", pady=(0, 12))
+        buttons = ttk.Frame(frame)
+        buttons.pack(fill="x")
+
+        def later():
+            if suppress.get():
+                save_update_snooze()
+            dialog.destroy()
+
+        def install():
+            if suppress.get():
+                save_update_snooze()
+            dialog.destroy()
+            self._install_update(release)
+
+        ttk.Button(buttons, text=self.tr("install_now"), command=install).pack(side="right", padx=(6, 0))
+        ttk.Button(buttons, text=self.tr("later"), command=later).pack(side="right")
+        dialog.protocol("WM_DELETE_WINDOW", later)
+        dialog.update_idletasks()
+        x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
+        y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
+        dialog.geometry(f"+{x}+{y}")
+
+    def _install_update(self, release):
+        if not release.get("asset_url"):
+            from .update_checker import open_release_page
+            open_release_page(release["url"])
+            return
+        self.log(self.tr("downloading_update", release["version"]))
+
+        def worker():
+            try:
+                path = download_and_launch(release)
+                self.events.put(("update_ready", path, None))
+            except Exception as exc:
+                self.events.put(("error", exc, None))
+        threading.Thread(target=worker, daemon=True).start()
 
     def _show_entries(self, entries):
         self.entries = list(entries)
