@@ -564,7 +564,9 @@ class FTPExplorerApp:
                 def report_progress(transferred, total):
                     nonlocal last_progress_at
                     now = time.monotonic()
-                    if now - last_progress_at >= 0.08:
+                    if now - last_progress_at >= 0.08 or (
+                        total is not None and transferred >= total
+                    ):
                         self.events.put(("progress", (transferred, total), None))
                         last_progress_at = now
                 def report_stage(progress):
