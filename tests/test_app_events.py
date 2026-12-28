@@ -211,3 +211,61 @@ class DownloadQueueAdmissionTests(unittest.TestCase):
         app._queue_active_task = None
 
         self.assertFalse(app._can_enqueue_downloads())
+
+
+class SmoothStatusAndQueueActionTests(unittest.TestCase):
+    """Status animation and row-level actions must be deterministic."""
+
+    def test_indicator_color_interpolation_reaches_midpoint(self):
+        self.assertEqual(FTPExplorerApp._blend_hex("#000000", "#FFFFFF", 0.5), "#808080")
+
+    def test_queued_row_cancel_does_not_touch_active_download(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        active = {"id": 2, "status": "downloading"}
+        waiting = {"id": 1, "status": "queued"}
+        app.download_queue = [waiting, active]
+        app._queue_active_task = active
+        app._download_tree = Mock()
+        app._refresh_download_manager = Mock()
+        app._act_on_download_task(1)
+
+        self.assertEqual(waiting["status"], "cancelled")
+        self.assertEqual(active["status"], "downloading")
+        app._refresh_download_manager.assert_called_once()
+
+    def test_active_row_cancel_sets_only_its_cancel_events(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        cancel_event = Mock()
+        pause_event = Mock()
+        active = {
+            "id": 7, "status": "downloading",
+            "cancel_event": cancel_event, "pause_event": pause_event,
+        }
+        app.download_queue = [active]
+        app._queue_active_task = active
+        app._download_tree = Mock()
+        app._download_tree.column.return_value = 150
+        app._refresh_download_manager = Mock()
+
+        app._act_on_download_task(7, 120)
+
+        self.assertEqual(active["status"], "canceling")
+        cancel_event.set.assert_called_once()
+        pause_event.set.assert_called_once()
+
+    def test_pause_state_is_reflected_in_queue_task(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        pause_event = Mock()
+        active = {"id": 3, "status": "downloading"}
+        app._queue_active_task = active
+        app._download_pause_event = pause_event
+        app._download_cancel_event = Mock()
+        app._download_paused = False
+        app._refresh_download_manager = Mock()
+        app._update_status = Mock()
+
+        app._toggle_download_pause()
+
+        self.assertEqual(active["status"], "paused")
+        self.assertTrue(app._download_paused)
+        pause_event.clear.assert_called_once()
