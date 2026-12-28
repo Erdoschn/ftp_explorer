@@ -46,6 +46,7 @@ class FTPExplorerApp:
         self._indicator_after_id = None
         self._operation_progress = 0.0
         self._pending_directory_path = None
+        self._pending_directory_snapshot = None
         self._download_pause_event = None
         self._download_cancel_event = None
         self._download_paused = False
@@ -618,6 +619,7 @@ class FTPExplorerApp:
                 if event == "success":
                     self.status_error = False
                     self._pending_directory_path = None
+                    self._pending_directory_snapshot = None
                     self._operation_progress = 100.0
                     try:
                         data(result)
@@ -686,8 +688,18 @@ class FTPExplorerApp:
                     self._start_next_download()
                 else:
                     if self._pending_directory_path is not None:
-                        self.path_label.config(text=self.current_path)
+                        snapshot = self._pending_directory_snapshot
+                        if snapshot is not None:
+                            self.current_path = snapshot["path"]
+                            self.entries = list(snapshot["entries"])
+                            self.sort_column = snapshot["sort_column"]
+                            self.sort_ascending = snapshot["sort_ascending"]
+                            self._render_entries(self.entries)
+                            self._update_sort_headings()
+                        else:
+                            self.path_label.config(text=self.current_path)
                         self._pending_directory_path = None
+                        self._pending_directory_snapshot = None
                     self._hide_download_progress()
                     self.connect_button.config(state="normal")
                     self.log(self.tr("error_prefix", data))
@@ -1116,6 +1128,12 @@ class FTPExplorerApp:
 
     def _prepare_directory_read(self, target_path):
         """Clear stale rows before a directory request and show its intended path."""
+        self._pending_directory_snapshot = {
+            "path": self.current_path,
+            "entries": list(self.entries),
+            "sort_column": self.sort_column,
+            "sort_ascending": self.sort_ascending,
+        }
         self._pending_directory_path = target_path
         self.tree.delete(*self.tree.get_children())
         self.items.clear()
