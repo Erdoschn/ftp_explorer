@@ -148,3 +148,38 @@ class CompactStatusTextTests(unittest.TestCase):
         ):
             value = TEXT[key][1]
             self.assertLessEqual(len(value), 5, f"{key} is too long: {value}")
+
+class DownloadQueueManagementTests(unittest.TestCase):
+    """Queue actions only remove waiting or finished items, never the active transfer."""
+
+    def test_remove_waiting_preserves_active_and_finished_items(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.download_queue = [
+            {"id": 1, "status": "queued"},
+            {"id": 2, "status": "downloading"},
+            {"id": 3, "status": "completed"},
+        ]
+        app._download_tree = Mock()
+        app._download_tree.selection.return_value = ("1", "2", "3")
+        app._refresh_download_manager = Mock()
+
+        app._remove_queued_downloads()
+
+        self.assertEqual([item["id"] for item in app.download_queue], [2, 3])
+        app._refresh_download_manager.assert_called_once()
+
+    def test_clear_finished_preserves_waiting_and_active_items(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.download_queue = [
+            {"id": 1, "status": "queued"},
+            {"id": 2, "status": "downloading"},
+            {"id": 3, "status": "completed"},
+            {"id": 4, "status": "failed"},
+            {"id": 5, "status": "cancelled"},
+        ]
+        app._refresh_download_manager = Mock()
+
+        app._clear_finished_downloads()
+
+        self.assertEqual([item["id"] for item in app.download_queue], [1, 2])
+        app._refresh_download_manager.assert_called_once()
