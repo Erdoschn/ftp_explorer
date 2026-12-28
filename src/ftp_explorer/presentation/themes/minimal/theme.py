@@ -327,7 +327,8 @@ class ThemePack:
         status_family = _resolve_kaiti_family(tkfont.families(root))
         style.configure(
             "Status.TLabel",
-            background=p["window"],
+            # Match the white card surface behind the status indicator.
+            background=p["surface"],
             foreground=p["muted"],
             font=(status_family, 12, "bold"),
         )
