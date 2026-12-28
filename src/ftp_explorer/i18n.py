@@ -36,6 +36,8 @@ TEXT = {
     "queue_button_progress": ("{:.0f}%", "下载 {:.0f}%"),
     "queue_status_queued": ("Queued", "等待中"),
     "queue_status_downloading": ("Downloading", "下载中"),
+    "queue_status_paused": ("Paused", "已暂停"),
+    "queue_status_canceling": ("Canceling", "取消中"),
     "queue_status_completed": ("Completed", "已完成"),
     "queue_status_failed": ("Failed", "失败"),
     "queue_status_cancelled": ("Cancelled", "已取消"),
