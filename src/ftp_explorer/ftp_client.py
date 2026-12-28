@@ -190,15 +190,23 @@ class FTPClient:
                     "size": facts.get("size", ""),
                     "modified": facts.get("modify", ""),
                 })
+                # Directory size is unknown until the server closes the listing.
+                # Advance on real entries, approaching (but never reaching) completion.
+                received = len(entries)
+                report(0.2 + 0.72 * (1.0 - 1.0 / (1.0 + received / 18.0)))
             report(1.0)
             return entries
         except ftplib.all_errors as mlsd_error:
-            report(0.55)
+            report(0.48)
             mlsd_error_text = str(mlsd_error)
 
         lines: list[str] = []
         try:
-            ftp.retrlines("LIST", lines.append)
+            def collect_line(line):
+                lines.append(line)
+                received = len(lines)
+                report(0.48 + 0.44 * (1.0 - 1.0 / (1.0 + received / 18.0)))
+            ftp.retrlines("LIST", collect_line)
             report(1.0)
         except ftplib.all_errors as list_error:
             raise RuntimeError(
