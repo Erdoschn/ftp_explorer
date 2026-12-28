@@ -5,6 +5,7 @@ import os
 import queue
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -559,10 +560,21 @@ class FTPExplorerApp:
 
         def worker():
             try:
+                last_progress_at = 0.0
                 def report_progress(transferred, total):
-                    self.events.put(("progress", (transferred, total), None))
+                    nonlocal last_progress_at
+                    now = time.monotonic()
+                    if now - last_progress_at >= 0.08:
+                        self.events.put(("progress", (transferred, total), None))
+                        last_progress_at = now
                 def report_stage(progress):
-                    self.events.put(("operation_progress", max(0.0, min(100.0, progress * 100)), None))
+                    nonlocal last_progress_at
+                    now = time.monotonic()
+                    # Coalesce rapid per-entry callbacks so Tk can paint visible
+                    # intermediate updates instead of draining a burst at once.
+                    if now - last_progress_at >= 0.08 or progress >= 1.0:
+                        self.events.put(("operation_progress", max(0.0, min(100.0, progress * 100)), None))
+                        last_progress_at = now
                 if staged:
                     result = task(passive, report_stage)
                 else:
