@@ -108,14 +108,18 @@ class FTPClient:
         self.secure = secure
         self.ftp: ftplib.FTP | ftplib.FTP_TLS | None = None
 
-    def connect(self) -> None:
-        """Establish and authenticate the control connection, protecting FTPS data."""
+    def connect(self, progress_callback=None) -> None:
+        """Establish and authenticate the control connection, reporting completed phases."""
+        def report(value):
+            if progress_callback is not None:
+                progress_callback(value)
         if self.secure:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
             ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
         try:
             ftp.connect(self.settings.host, self.settings.port)
+            report(0.18)
             if self.secure:
                 try:
                     ftp.auth()
@@ -124,10 +128,14 @@ class FTPClient:
                     if str(exc)[:3] in {"500", "502", "504"}:
                         raise FTPSUnavailable(str(exc)) from exc
                     raise
+                report(0.38)
             ftp.login(self.settings.username, self.settings.password)
+            report(0.62 if self.secure else 0.72)
             if self.secure:
                 ftp.prot_p()
+                report(0.84)
             ftp.set_pasv(self.passive)
+            report(1.0)
         except Exception:
             ftp.close()
             raise
@@ -161,11 +169,15 @@ class FTPClient:
         if any(char in value for char in ("\r", "\n", "\x00")):
             raise ValueError(f"{label} contains unsupported control characters")
 
-    def list_directory(self, path: str) -> list[dict]:
+    def list_directory(self, path: str, progress_callback=None) -> list[dict]:
         """Change to path and return normalized MLSD or supported LIST entries."""
+        def report(value):
+            if progress_callback is not None:
+                progress_callback(value)
         ftp = self._require_connection()
         self._validate_command_argument(path, "Remote path")
         ftp.cwd(path)
+        report(0.2)
         try:
             entries = []
             for name, facts in ftp.mlsd():
@@ -178,13 +190,24 @@ class FTPClient:
                     "size": facts.get("size", ""),
                     "modified": facts.get("modify", ""),
                 })
+                # Directory size is unknown until the server closes the listing.
+                # Advance on real entries, approaching (but never reaching) completion.
+                received = len(entries)
+                report(0.2 + 0.72 * (1.0 - 1.0 / (1.0 + received / 18.0)))
+            report(1.0)
             return entries
         except ftplib.all_errors as mlsd_error:
+            report(0.48)
             mlsd_error_text = str(mlsd_error)
 
         lines: list[str] = []
         try:
-            ftp.retrlines("LIST", lines.append)
+            def collect_line(line):
+                lines.append(line)
+                received = len(lines)
+                report(0.48 + 0.44 * (1.0 - 1.0 / (1.0 + received / 18.0)))
+            ftp.retrlines("LIST", collect_line)
+            report(1.0)
         except ftplib.all_errors as list_error:
             raise RuntimeError(
                 f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"
