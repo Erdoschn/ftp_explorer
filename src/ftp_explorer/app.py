@@ -131,7 +131,7 @@ class FTPExplorerApp:
         )
         self.settings_update_status.pack(side="left", padx=(12, 0))
         self.settings_update_spinner = ttk.Progressbar(
-            update_row, mode="indeterminate", length=42,
+            update_row, mode="determinate", maximum=100, length=42,
         )
 
         buttons = ttk.Frame(frame_content, style="Card.TFrame")
@@ -792,8 +792,8 @@ class FTPExplorerApp:
             self._settings_update_dialog = settings_dialog
             self.settings_update_button.config(state="disabled")
             self.settings_update_status.config(text=self.tr("checking_updates"))
-            self.settings_update_spinner.pack(side="left", padx=(8, 0))
-            self.settings_update_spinner.start(12)
+            # The update checker exposes no intermediate milestones; show its
+            # text state rather than a timer-driven animation that implies progress.
 
         def worker():
             try:
@@ -953,9 +953,9 @@ class FTPExplorerApp:
             frame, text=self.tr("update_progress_start", version), style="Muted.TLabel",
         )
         self.update_progress_label.pack(fill="x", pady=(0, 10))
-        self.update_progress_bar = ttk.Progressbar(frame, mode="indeterminate", length=360)
-        self.update_progress_bar.pack(fill="x")
-        self.update_progress_bar.start(12)
+        self.update_progress_bar = ttk.Progressbar(
+            frame, mode="determinate", maximum=100, length=360,
+        )
         dialog.update_idletasks()
         x = self.root.winfo_rootx() + (self.root.winfo_width() - dialog.winfo_width()) // 2
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
@@ -967,6 +967,7 @@ class FTPExplorerApp:
         if self.update_progress_dialog is None or not self.update_progress_dialog.winfo_exists():
             return
         if total > 0:
+            self.update_progress_bar.pack(fill="x")
             self.update_progress_bar.stop()
             self.update_progress_bar.configure(mode="determinate", maximum=total)
             self.update_progress_bar["value"] = min(transferred, total)
@@ -976,9 +977,10 @@ class FTPExplorerApp:
                              self._format_bytes(total), percent),
             )
         else:
-            if self.update_progress_bar.cget("mode") != "indeterminate":
-                self.update_progress_bar.configure(mode="indeterminate")
-                self.update_progress_bar.start(12)
+            # Content-Length is optional; report bytes without inventing a
+            # percentage or showing an indeterminate bouncing bar.
+            self.update_progress_bar.stop()
+            self.update_progress_bar.pack_forget()
             self.update_progress_label.config(
                 text=self.tr("update_progress_unknown", self._format_bytes(transferred)),
             )
