@@ -183,3 +183,31 @@ class DownloadQueueManagementTests(unittest.TestCase):
 
         self.assertEqual([item["id"] for item in app.download_queue], [1, 2])
         app._refresh_download_manager.assert_called_once()
+
+
+class DownloadQueueAdmissionTests(unittest.TestCase):
+    """An active download must not block adding another file to the queue."""
+
+    def test_active_transfer_allows_adding_more_downloads(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.connected = True
+        app.busy = True
+        app._queue_active_task = {"id": 1, "status": "downloading"}
+
+        self.assertTrue(app._can_enqueue_downloads())
+
+    def test_other_busy_ftp_operation_does_not_allow_queue_addition(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.connected = True
+        app.busy = True
+        app._queue_active_task = None
+
+        self.assertFalse(app._can_enqueue_downloads())
+
+    def test_disconnected_app_does_not_allow_queue_addition(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.connected = False
+        app.busy = False
+        app._queue_active_task = None
+
+        self.assertFalse(app._can_enqueue_downloads())
