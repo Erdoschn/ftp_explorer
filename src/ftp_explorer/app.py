@@ -1076,12 +1076,12 @@ class FTPExplorerApp:
             except Exception:
                 pass
 
-    def _active_client(self, passive):
+    def _active_client(self, passive, progress_callback=None):
         # All FTP operations are serialized by _run_async, so this session is
         # never used concurrently from multiple worker threads.
         if self.ftp_client is None or self.ftp_client.ftp is None:
             self.ftp_client = self._client(passive)
-            self.ftp_client.connect()
+            self.ftp_client.connect(progress_callback=progress_callback)
         else:
             # Apply a changed passive-mode preference without a new TLS login.
             self.ftp_client.passive = passive
@@ -1089,9 +1089,10 @@ class FTPExplorerApp:
         return self.ftp_client
 
     def _list_task(self, path, passive, report_stage=None):
-        client = self._active_client(passive)
+        connect_callback = (lambda value: report_stage(value * 0.35)) if report_stage else None
+        client = self._active_client(passive, progress_callback=connect_callback)
         try:
-            callback = (lambda value: report_stage(value * 100)) if report_stage else None
+            callback = (lambda value: report_stage(35 + value * 65)) if report_stage else None
             return client.list_directory(path, progress_callback=callback)
         except Exception:
             self._close_session()
@@ -1146,7 +1147,7 @@ class FTPExplorerApp:
             self.download()
 
     def change_directory(self, path):
-        if not self.connected:
+        if not self.connected or self.busy:
             return
 
         def done(entries):
@@ -1363,6 +1364,7 @@ class FTPExplorerApp:
                     total = active.get("total")
                     transferred = active.get("transferred", 0)
                     if total and total > 0:
+                        progress_bar.pack(side="left", fill="x", expand=True)
                         progress_bar.stop()
                         progress_bar.configure(mode="determinate", maximum=total)
                         progress_bar["value"] = min(transferred, total)
@@ -1372,9 +1374,10 @@ class FTPExplorerApp:
                             self._format_bytes(total), percent,
                         )
                     else:
-                        if progress_bar.cget("mode") != "indeterminate":
-                            progress_bar.configure(mode="indeterminate")
-                            progress_bar.start(12)
+                        # Without a server-reported total, bytes transferred are
+                        # factual but cannot be converted into a completion percentage.
+                        progress_bar.stop()
+                        progress_bar.pack_forget()
                         progress_text = self.tr("download_transferred", self._format_bytes(transferred))
                     if self._download_paused:
                         progress_text = self.tr("download_paused") + " · " + progress_text
