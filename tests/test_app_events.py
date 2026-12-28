@@ -133,7 +133,7 @@ class SolidStatusLampTests(unittest.TestCase):
         app._set_indicator("#23865B")
 
         app.status_indicator.create_oval.assert_called_once_with(
-            1, 1, 13, 13, fill="#23865B", outline="#23865B",
+            2, 2, 14, 14, fill="#23865B", outline="#23865B",
         )
 
 
