@@ -571,8 +571,10 @@ class FTPExplorerApp:
                         self.events.put(("progress", (transferred, total), None))
                         last_progress_at = now
                 def report_stage(progress):
-                    # Every protocol phase owns its own 0-100 range.
-                    self.events.put(("operation_progress", max(0.0, min(100.0, progress * 100)), None))
+                    # All phases share one operation-wide range. The UI applies a
+                    # second monotonic guard in case callbacks arrive out of order.
+                    value = max(0.0, min(99.0, float(progress) * 100.0))
+                    self.events.put(("operation_progress", value, None))
                 if staged:
                     result = task(passive, report_stage)
                 else:
@@ -597,9 +599,12 @@ class FTPExplorerApp:
                     self._update_download_progress(*data)
                     continue
                 if event == "operation_progress":
-                    self._operation_progress = data
-                    self.status_spinner["value"] = data
-                    self.status_progress_label.config(text=f"{int(data)}%")
+                    # Progress is monotonic for the lifetime of one operation.
+                    self._operation_progress = max(
+                        self._operation_progress, min(99.0, float(data)),
+                    )
+                    self.status_spinner["value"] = self._operation_progress
+                    self.status_progress_label.config(text=f"{int(self._operation_progress)}%")
                     continue
                 if event == "update_progress":
                     self._update_update_progress(*data)
@@ -736,9 +741,11 @@ class FTPExplorerApp:
         def task(passive, report_stage):
             client = self._client(passive)
             try:
-                client.connect(progress_callback=report_stage)
+                # Connection and initial listing are consecutive phases of one bar.
+                client.connect(progress_callback=lambda value: report_stage(value * 0.64))
                 entries = client.list_directory(
-                    self.current_path, progress_callback=report_stage,
+                    self.current_path,
+                    progress_callback=lambda value: report_stage(0.64 + value * 0.35),
                 )
                 return client, entries
             except Exception:
@@ -771,9 +778,11 @@ class FTPExplorerApp:
         def task(passive, report_stage):
             client = self._client(passive)
             try:
-                client.connect(progress_callback=report_stage)
+                # Connection and initial listing are consecutive phases of one bar.
+                client.connect(progress_callback=lambda value: report_stage(value * 0.64))
                 entries = client.list_directory(
-                    self.current_path, progress_callback=report_stage,
+                    self.current_path,
+                    progress_callback=lambda value: report_stage(0.64 + value * 0.35),
                 )
                 return client, entries
             except Exception:
@@ -1131,9 +1140,27 @@ class FTPExplorerApp:
         return self.ftp_client
 
     def _list_task(self, path, passive, report_stage=None):
-        client = self._active_client(passive, progress_callback=report_stage)
+        # If a session must be recreated, reserve the first part of this same
+        # operation bar for login; otherwise directory listing uses the full range.
+        needs_connection = self.ftp_client is None or self.ftp_client.ftp is None
+        if needs_connection:
+            client = self._client(passive)
+            self.ftp_client = client
+            client.connect(
+                progress_callback=lambda value: report_stage(value * 0.45)
+                if report_stage is not None else None,
+            )
+            listing_start = 0.45
+        else:
+            client = self._active_client(passive)
+            listing_start = 0.0
         try:
-            return client.list_directory(path, progress_callback=report_stage)
+            return client.list_directory(
+                path,
+                progress_callback=lambda value: report_stage(
+                    listing_start + value * (0.99 - listing_start)
+                ) if report_stage is not None else None,
+            )
         except Exception:
             self._close_session()
             raise

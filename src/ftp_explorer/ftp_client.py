@@ -117,27 +117,32 @@ class FTPClient:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
             ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
-        def run_phase(action):
-            # Each blocking FTP command is one phase: 0 before, 100 after return.
-            report(0.0)
+        def run_phase(action, start, end):
+            # Each protocol phase occupies a fixed slice of one operation-wide bar.
+            # Blocking commands report real boundaries without inventing progress.
+            report(start)
             result = action()
-            report(1.0)
+            report(end)
             return result
 
         try:
-            run_phase(lambda: ftp.connect(self.settings.host, self.settings.port))
             if self.secure:
+                run_phase(lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.20)
                 try:
-                    run_phase(ftp.auth)
+                    run_phase(ftp.auth, 0.20, 0.42)
                 except ftplib.error_perm as exc:
                     # Only explicit "AUTH TLS unsupported" responses may trigger a downgrade prompt.
                     if str(exc)[:3] in {"500", "502", "504"}:
                         raise FTPSUnavailable(str(exc)) from exc
                     raise
-            run_phase(lambda: ftp.login(self.settings.username, self.settings.password))
-            if self.secure:
-                run_phase(ftp.prot_p)
-            run_phase(lambda: ftp.set_pasv(self.passive))
+                run_phase(lambda: ftp.login(self.settings.username, self.settings.password), 0.42, 0.68)
+                run_phase(ftp.prot_p, 0.68, 0.86)
+                run_phase(lambda: ftp.set_pasv(self.passive), 0.86, 0.99)
+            else:
+                run_phase(lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.34)
+                run_phase(lambda: ftp.login(self.settings.username, self.settings.password), 0.34, 0.76)
+                run_phase(lambda: ftp.set_pasv(self.passive), 0.76, 0.99)
+
         except Exception:
             ftp.close()
             raise
@@ -178,12 +183,14 @@ class FTPClient:
                 progress_callback(value)
         ftp = self._require_connection()
         self._validate_command_argument(path, "Remote path")
+        # One continuous directory phase: change directory, retrieve listing,
+        # then let the outer operation report 100% after its UI callback succeeds.
         report(0.0)
         ftp.cwd(path)
-        report(1.0)
+        report(0.18)
         try:
-            # FTP servers do not expose the total entry count. Do not estimate it.
-            report(0.0)
+            # FTP servers do not expose the total entry count. Hold at this phase
+            # boundary while entries stream instead of inventing a percentage.
             entries = []
             for name, facts in ftp.mlsd():
                 if name in (".", ".."):
@@ -195,17 +202,16 @@ class FTPClient:
                     "size": facts.get("size", ""),
                     "modified": facts.get("modify", ""),
                 })
-            report(1.0)
+            report(0.99)
             return entries
         except ftplib.all_errors as mlsd_error:
             mlsd_error_text = str(mlsd_error)
 
         lines: list[str] = []
         try:
-            # LIST also has no reliable total, so its percentage starts at zero.
-            report(0.0)
+            # MLSD fallback stays in the same listing interval; never restart.
             ftp.retrlines("LIST", lines.append)
-            report(1.0)
+            report(0.99)
         except ftplib.all_errors as list_error:
             raise RuntimeError(
                 f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"

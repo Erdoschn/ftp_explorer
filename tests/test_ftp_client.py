@@ -63,6 +63,49 @@ class FTPClientParsingTests(unittest.TestCase):
     def test_unknown_list_format_is_ignored(self):
         self.assertIsNone(parse_list_line("server-specific listing row"))
 
+
+    @patch("ftp_explorer.ftp_client.ftplib.FTP_TLS")
+    def test_secure_connect_progress_is_one_monotonic_range(self, ftp_tls):
+        instance = ftp_tls.return_value
+        progress = []
+        client = FTPClient(FTPSettings("example.com", 21), secure=True)
+        client.connect(progress_callback=progress.append)
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[0], 0.0)
+        self.assertEqual(progress[-1], 0.99)
+        self.assertTrue(all(0.0 <= value < 1.0 for value in progress))
+        instance.connect.assert_called_once()
+        instance.auth.assert_called_once()
+        instance.login.assert_called_once()
+        instance.prot_p.assert_called_once()
+        instance.set_pasv.assert_called_once()
+
+    @patch("ftp_explorer.ftp_client.ftplib.FTP")
+    def test_plain_ftp_connect_progress_is_one_monotonic_range(self, ftp_plain):
+        progress = []
+        client = FTPClient(FTPSettings("example.com", 21), secure=False)
+        client.connect(progress_callback=progress.append)
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[0], 0.0)
+        self.assertEqual(progress[-1], 0.99)
+        self.assertTrue(all(0.0 <= value < 1.0 for value in progress))
+
+    def test_directory_listing_progress_does_not_reset_on_list_fallback(self):
+        import ftplib
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.mlsd.side_effect = ftplib.error_perm("500 MLSD unsupported")
+        ftp.retrlines.side_effect = lambda command, callback: callback(
+            "-rw-r--r-- 1 ftp ftp 12 Jan 02 2025 report.txt"
+        )
+        client.ftp = ftp
+        progress = []
+        entries = client.list_directory("/", progress_callback=progress.append)
+        self.assertEqual([entry["name"] for entry in entries], ["report.txt"])
+        self.assertEqual(progress, sorted(progress))
+        self.assertEqual(progress[0], 0.0)
+        self.assertEqual(progress[-1], 0.99)
+
     def test_download_reports_byte_progress(self):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
