@@ -571,13 +571,8 @@ class FTPExplorerApp:
                         self.events.put(("progress", (transferred, total), None))
                         last_progress_at = now
                 def report_stage(progress):
-                    nonlocal last_progress_at
-                    now = time.monotonic()
-                    # Coalesce rapid per-entry callbacks so Tk can paint visible
-                    # intermediate updates instead of draining a burst at once.
-                    if now - last_progress_at >= 0.08 or progress >= 1.0:
-                        self.events.put(("operation_progress", max(0.0, min(100.0, progress * 100)), None))
-                        last_progress_at = now
+                    # Every protocol phase owns its own 0-100 range.
+                    self.events.put(("operation_progress", max(0.0, min(100.0, progress * 100)), None))
                 if staged:
                     result = task(passive, report_stage)
                 else:
@@ -602,31 +597,37 @@ class FTPExplorerApp:
                     self._update_download_progress(*data)
                     continue
                 if event == "operation_progress":
-                    self._operation_progress = max(self._operation_progress, data)
-                    self.status_spinner["value"] = self._operation_progress
-                    self.status_progress_label.config(text=f"{int(self._operation_progress)}%")
+                    self._operation_progress = data
+                    self.status_spinner["value"] = data
+                    self.status_progress_label.config(text=f"{int(data)}%")
                     continue
                 if event == "update_progress":
                     self._update_update_progress(*data)
                     continue
-                if event in {"success", "error"}:
-                    self.busy = False
-                    self.operation_status = None
-                    self._connecting = False
-                    if event == "error":
-                        self._operation_progress = 0.0
-                    self._update_status()
                 if event == "success":
-                    self.status_error = False
-                    self._pending_directory_path = None
-                    self._pending_directory_snapshot = None
-                    self._operation_progress = 100.0
+                    # Completion is reported only after the worker and UI callback finish.
                     try:
                         data(result)
+                        self._operation_progress = 100.0
+                        self.status_spinner["value"] = 100
+                        self.status_progress_label.config(text="100%")
+                        self.status_spinner.update_idletasks()
+                        self.status_error = False
+                        self._pending_directory_path = None
+                        self._pending_directory_snapshot = None
                     except Exception as exc:
                         self.log(self.tr("interface_error", exc))
                         self.status_error = True
-                        self._update_status()
+                    self.busy = False
+                    self.operation_status = None
+                    self._connecting = False
+                    self._update_status()
+                elif event == "error":
+                    self.busy = False
+                    self.operation_status = None
+                    self._connecting = False
+                    self._operation_progress = 0.0
+                    self._update_status()
                 elif event == "update_available":
                     self._finish_update_check(self.tr("update_found", data["version"]))
                     self._show_update_dialog(data)
@@ -635,12 +636,14 @@ class FTPExplorerApp:
                     if dialog.winfo_exists():
                         self._populate_changelog_page(dialog, changelog, current, latest)
                 elif event == "update_ready":
-                    self._close_update_progress()
+                    self._complete_update_progress()
+                    self.root.after(250, self._close_update_progress)
                     self.log(self.tr("update_downloaded", data))
                     if getattr(sys, "frozen", False):
                         self.root.destroy()
                 elif event == "update_saved":
-                    self._close_update_progress()
+                    self._complete_update_progress()
+                    self.root.after(250, self._close_update_progress)
                     messagebox.showinfo(self.tr("update_title"), self.tr("update_saved", data))
                 elif event == "update_check_none":
                     self._finish_update_check(self.tr("up_to_date"))
@@ -733,10 +736,9 @@ class FTPExplorerApp:
         def task(passive, report_stage):
             client = self._client(passive)
             try:
-                client.connect(progress_callback=lambda value: report_stage(value * 0.45))
+                client.connect(progress_callback=report_stage)
                 entries = client.list_directory(
-                    self.current_path,
-                    progress_callback=lambda value: report_stage(0.45 + value * 0.55),
+                    self.current_path, progress_callback=report_stage,
                 )
                 return client, entries
             except Exception:
@@ -769,10 +771,9 @@ class FTPExplorerApp:
         def task(passive, report_stage):
             client = self._client(passive)
             try:
-                client.connect(progress_callback=lambda value: report_stage(value * 0.45))
+                client.connect(progress_callback=report_stage)
                 entries = client.list_directory(
-                    self.current_path,
-                    progress_callback=lambda value: report_stage(0.45 + value * 0.55),
+                    self.current_path, progress_callback=report_stage,
                 )
                 return client, entries
             except Exception:
@@ -997,7 +998,9 @@ class FTPExplorerApp:
             self.update_progress_bar.stop()
             self.update_progress_bar.configure(mode="determinate", maximum=total)
             self.update_progress_bar["value"] = min(transferred, total)
-            percent = min(100.0, transferred * 100.0 / total)
+            # Bytes received are not completion until stream close, digest
+            # verification, and atomic staging have all succeeded.
+            percent = min(99.0, transferred * 100.0 / total)
             self.update_progress_label.config(
                 text=self.tr("update_progress_bytes", self._format_bytes(transferred),
                              self._format_bytes(total), percent),
@@ -1010,6 +1013,17 @@ class FTPExplorerApp:
             self.update_progress_label.config(
                 text=self.tr("update_progress_unknown", self._format_bytes(transferred)),
             )
+
+    def _complete_update_progress(self):
+        """Show 100% only after download, digest verification, and staging succeed."""
+        dialog = self.update_progress_dialog
+        if dialog is None or not dialog.winfo_exists():
+            return
+        self.update_progress_bar.pack(fill="x")
+        self.update_progress_bar.stop()
+        self.update_progress_bar.configure(mode="determinate", maximum=100)
+        self.update_progress_bar["value"] = 100
+        self.update_progress_label.config(text="100%")
 
     def _close_update_progress(self):
         """Close the updater window after download, verification, or an error."""
@@ -1117,11 +1131,9 @@ class FTPExplorerApp:
         return self.ftp_client
 
     def _list_task(self, path, passive, report_stage=None):
-        connect_callback = (lambda value: report_stage(value * 0.35)) if report_stage else None
-        client = self._active_client(passive, progress_callback=connect_callback)
+        client = self._active_client(passive, progress_callback=report_stage)
         try:
-            callback = (lambda value: report_stage(35 + value * 65)) if report_stage else None
-            return client.list_directory(path, progress_callback=callback)
+            return client.list_directory(path, progress_callback=report_stage)
         except Exception:
             self._close_session()
             raise
@@ -1339,7 +1351,9 @@ class FTPExplorerApp:
             if self._download_paused:
                 suffix = self.tr("queue_button_paused")
             elif total and total > 0:
-                suffix = self.tr("queue_button_progress", min(100, active.get("transferred", 0) * 100 / total))
+                # FTP byte count may reach the advertised size before the final
+                # server reply; reserve 100% for the completed queue state.
+                suffix = self.tr("queue_button_progress", min(99, active.get("transferred", 0) * 100 / total))
             else:
                 suffix = self.tr("queue_button_active")
         elif any(task["status"] == "failed" for task in self.download_queue):
@@ -1363,9 +1377,12 @@ class FTPExplorerApp:
                 iid = str(task["id"])
                 visible_ids.add(iid)
                 total, transferred = task.get("total"), task.get("transferred", 0)
-                progress = (self.tr("download_progress", self._format_bytes(transferred),
-                                    self._format_bytes(total), min(100, transferred * 100 / total))
-                            if total else self._format_bytes(transferred))
+                if total:
+                    percent = 100 if task["status"] == "completed" else min(99, transferred * 100 / total)
+                    progress = self.tr("download_progress", self._format_bytes(transferred),
+                                       self._format_bytes(total), percent)
+                else:
+                    progress = self._format_bytes(transferred)
                 action_text = {
                     "queued": self.tr("cancel_download"),
                     "downloading": self.tr("pause_download") + "   " + self.tr("cancel_download"),
@@ -1402,7 +1419,7 @@ class FTPExplorerApp:
                         progress_bar.stop()
                         progress_bar.configure(mode="determinate", maximum=total)
                         progress_bar["value"] = min(transferred, total)
-                        percent = min(100, transferred * 100 / total)
+                        percent = 100 if active.get("status") == "completed" else min(99, transferred * 100 / total)
                         progress_text = self.tr(
                             "download_progress", self._format_bytes(transferred),
                             self._format_bytes(total), percent,

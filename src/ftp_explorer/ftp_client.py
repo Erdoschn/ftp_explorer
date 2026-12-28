@@ -117,25 +117,27 @@ class FTPClient:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
             ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
+        def run_phase(action):
+            # Each blocking FTP command is one phase: 0 before, 100 after return.
+            report(0.0)
+            result = action()
+            report(1.0)
+            return result
+
         try:
-            ftp.connect(self.settings.host, self.settings.port)
-            report(0.18)
+            run_phase(lambda: ftp.connect(self.settings.host, self.settings.port))
             if self.secure:
                 try:
-                    ftp.auth()
+                    run_phase(ftp.auth)
                 except ftplib.error_perm as exc:
                     # Only explicit "AUTH TLS unsupported" responses may trigger a downgrade prompt.
                     if str(exc)[:3] in {"500", "502", "504"}:
                         raise FTPSUnavailable(str(exc)) from exc
                     raise
-                report(0.38)
-            ftp.login(self.settings.username, self.settings.password)
-            report(0.62 if self.secure else 0.72)
+            run_phase(lambda: ftp.login(self.settings.username, self.settings.password))
             if self.secure:
-                ftp.prot_p()
-                report(0.84)
-            ftp.set_pasv(self.passive)
-            report(1.0)
+                run_phase(ftp.prot_p)
+            run_phase(lambda: ftp.set_pasv(self.passive))
         except Exception:
             ftp.close()
             raise
@@ -176,9 +178,12 @@ class FTPClient:
                 progress_callback(value)
         ftp = self._require_connection()
         self._validate_command_argument(path, "Remote path")
+        report(0.0)
         ftp.cwd(path)
-        report(0.2)
+        report(1.0)
         try:
+            # FTP servers do not expose the total entry count. Do not estimate it.
+            report(0.0)
             entries = []
             for name, facts in ftp.mlsd():
                 if name in (".", ".."):
@@ -190,23 +195,16 @@ class FTPClient:
                     "size": facts.get("size", ""),
                     "modified": facts.get("modify", ""),
                 })
-                # Directory size is unknown until the server closes the listing.
-                # Advance on real entries, approaching (but never reaching) completion.
-                received = len(entries)
-                report(0.2 + 0.72 * (1.0 - 1.0 / (1.0 + received / 18.0)))
             report(1.0)
             return entries
         except ftplib.all_errors as mlsd_error:
-            report(0.48)
             mlsd_error_text = str(mlsd_error)
 
         lines: list[str] = []
         try:
-            def collect_line(line):
-                lines.append(line)
-                received = len(lines)
-                report(0.48 + 0.44 * (1.0 - 1.0 / (1.0 + received / 18.0)))
-            ftp.retrlines("LIST", collect_line)
+            # LIST also has no reliable total, so its percentage starts at zero.
+            report(0.0)
+            ftp.retrlines("LIST", lines.append)
             report(1.0)
         except ftplib.all_errors as list_error:
             raise RuntimeError(
