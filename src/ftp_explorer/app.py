@@ -49,6 +49,10 @@ class FTPExplorerApp:
         self._queue_active_task = None
         self._download_manager_dialog = None
         self._download_tree = None
+        self.progress_label = None
+        self.download_progress = None
+        self.download_pause_button = None
+        self.download_cancel_button = None
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
@@ -239,23 +243,8 @@ class FTPExplorerApp:
         )
         self.download_queue_button.pack(side="right", padx=(0, 8))
 
-        self.progress_frame, progress_content = self.theme.create_card(content, padding=10)
-        self.progress_label = ttk.Label(progress_content, text="", style="Muted.TLabel")
-        self.progress_label.pack(side="left", padx=(0, 10))
-        self.download_progress = ttk.Progressbar(progress_content, mode="determinate", maximum=100)
-        self.download_progress.pack(side="left", fill="x", expand=True)
-        self.download_cancel_button = self.theme.create_button(
-            progress_content, text=self.tr("cancel_download"),
-            style="Quiet.TButton", command=self._cancel_download,
-        )
-        self.download_cancel_button.pack(side="right", padx=(8, 0))
-        self.download_pause_button = self.theme.create_button(
-            progress_content, text=self.tr("pause_download"),
-            style="Quiet.TButton", command=self._toggle_download_pause,
-        )
-        self.download_pause_button.pack(side="right", padx=(8, 0))
-        self.progress_frame.pack(fill="x", pady=(0, 10))
-        self.progress_frame.pack_forget()
+        # Download progress controls live inside the Download Manager so the
+        # file browser keeps its full height while transfers are running.
         self.update_progress_dialog = None
 
         self.path_card, path_content = self.theme.create_card(content, padding=(14, 10))
@@ -449,13 +438,12 @@ class FTPExplorerApp:
         if self._download_paused:
             self._download_paused = False
             self._download_pause_event.set()
-            self.download_pause_button.config(text=self.tr("pause_download"))
             self.operation_status = "downloading_file"
         else:
             self._download_paused = True
             self._download_pause_event.clear()
-            self.download_pause_button.config(text=self.tr("resume_download"))
             self.operation_status = "download_paused"
+        self._refresh_download_manager()
         self._update_status()
 
     def _cancel_download(self):
@@ -465,50 +453,25 @@ class FTPExplorerApp:
         self._download_cancel_event.set()
         if self._download_pause_event is not None:
             self._download_pause_event.set()
-        self.download_pause_button.config(state="disabled")
-        self.download_cancel_button.config(text=self.tr("canceling_download"), state="disabled")
         self.operation_status = "canceling_download"
+        self._refresh_download_manager()
         self._update_status()
 
     def _start_download_progress(self):
         self._download_paused = False
-        self.download_pause_button.config(text=self.tr("pause_download"), state="normal")
-        self.download_cancel_button.config(text=self.tr("cancel_download"), state="normal")
-        self.download_progress.stop()
-        self.download_progress.configure(mode="determinate", maximum=100)
-        self.download_progress["value"] = 0
-        self.progress_label.config(text=self.tr("download_starting"))
-        self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
+        self._refresh_download_manager()
 
     def _update_download_progress(self, transferred, total):
         if self._queue_active_task is not None:
             self._queue_active_task["transferred"] = transferred
             self._queue_active_task["total"] = total
-            self._refresh_download_manager()
-        if not self.progress_frame.winfo_manager():
-            self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
-        if total and total > 0:
-            self.download_progress.stop()
-            self.download_progress.configure(mode="determinate", maximum=100)
-            percent = min(100, transferred * 100 / total)
-            self.download_progress["value"] = percent
-            self.progress_label.config(
-                text=self.tr("download_progress", self._format_bytes(transferred), self._format_bytes(total), percent)
-            )
-        else:
-            if self.download_progress.cget("mode") != "indeterminate":
-                self.download_progress.configure(mode="indeterminate")
-                self.download_progress.start(12)
-            self.progress_label.config(text=self.tr("download_transferred", self._format_bytes(transferred)))
+        self._refresh_download_manager()
 
     def _hide_download_progress(self):
-        self.download_progress.stop()
         self._download_paused = False
         self._download_pause_event = None
         self._download_cancel_event = None
-        self.download_pause_button.config(text=self.tr("pause_download"), state="normal")
-        self.download_cancel_button.config(text=self.tr("cancel_download"), state="normal")
-        self.progress_frame.pack_forget()
+        self._refresh_download_manager()
 
     @staticmethod
     def _format_file_size(value):
@@ -1128,9 +1091,13 @@ class FTPExplorerApp:
         parent = self.current_path.rstrip("/").rsplit("/", 1)[0] or "/"
         self.change_directory(parent)
 
+    def _can_enqueue_downloads(self):
+        """Allow queue additions during an active transfer, but not during other FTP work."""
+        return self.connected and (not self.busy or self._queue_active_task is not None)
+
     def download(self):
         """Add selected remote files to the serial download queue."""
-        if self.busy:
+        if not self._can_enqueue_downloads():
             return
         selected = [self.items[iid] for iid in self.tree.selection() if iid in self.items]
         files = [item for item in selected if item.get("type") == "File"]
@@ -1200,16 +1167,37 @@ class FTPExplorerApp:
         self._download_manager_dialog = dialog
         outer = ttk.Frame(dialog, padding=14)
         outer.pack(fill="both", expand=True)
+        list_frame = ttk.Frame(outer)
+        list_frame.pack(fill="both", expand=True)
         columns = ("name", "destination", "progress", "status")
-        tree = ttk.Treeview(outer, columns=columns, show="headings", selectmode="extended")
+        tree = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="extended")
         self._download_tree = tree
         for key, width in (("name", 210), ("destination", 330), ("progress", 130), ("status", 110)):
             tree.heading(key, text=self.tr("queue_" + key))
             tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
-        scrollbar = self.theme.create_scrollbar(outer, orient="vertical", command=tree.yview)
+        scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scrollbar.set)
         tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        # Keep the live transfer bar and its controls with the queue, not the
+        # remote file browser. The table above remains visible for all tasks.
+        progress_panel = ttk.Frame(outer, padding=(0, 12, 0, 8))
+        progress_panel.pack(fill="x")
+        self.progress_label = ttk.Label(progress_panel, text=self.tr("download_starting"), style="Muted.TLabel")
+        self.progress_label.pack(side="left", padx=(0, 10))
+        self.download_progress = ttk.Progressbar(progress_panel, mode="determinate", maximum=100)
+        self.download_progress.pack(side="left", fill="x", expand=True)
+        self.download_cancel_button = self.theme.create_button(
+            progress_panel, text=self.tr("cancel_download"), style="Quiet.TButton",
+            command=self._cancel_download,
+        )
+        self.download_cancel_button.pack(side="right", padx=(8, 0))
+        self.download_pause_button = self.theme.create_button(
+            progress_panel, text=self.tr("pause_download"), style="Quiet.TButton",
+            command=self._toggle_download_pause,
+        )
+        self.download_pause_button.pack(side="right", padx=(8, 0))
         actions = ttk.Frame(dialog, padding=(14, 0, 14, 14))
         actions.pack(fill="x")
         self.theme.create_button(actions, text=self.tr("remove_queued"), style="Quiet.TButton",
@@ -1226,6 +1214,10 @@ class FTPExplorerApp:
         if event.widget is dialog:
             self._download_manager_dialog = None
             self._download_tree = None
+            self.progress_label = None
+            self.download_progress = None
+            self.download_pause_button = None
+            self.download_cancel_button = None
 
     def _refresh_download_manager(self):
         count = sum(task["status"] in {"queued", "downloading"} for task in self.download_queue)
@@ -1236,17 +1228,66 @@ class FTPExplorerApp:
         try:
             if not tree.winfo_exists():
                 return
-            tree.delete(*tree.get_children())
             labels = {key: self.tr("queue_status_" + key) for key in
                       ("queued", "downloading", "completed", "failed", "cancelled")}
+            visible_ids = set()
             for task in self.download_queue:
+                iid = str(task["id"])
+                visible_ids.add(iid)
                 total, transferred = task.get("total"), task.get("transferred", 0)
                 progress = (self.tr("download_progress", self._format_bytes(transferred),
                                     self._format_bytes(total), min(100, transferred * 100 / total))
                             if total else self._format_bytes(transferred))
-                tree.insert("", "end", iid=str(task["id"]), values=(
-                    task["filename"], task["destination"], progress, labels.get(task["status"], task["status"]),
-                ))
+                values = (
+                    task["filename"], task["destination"], progress,
+                    labels.get(task["status"], task["status"]),
+                )
+                if tree.exists(iid):
+                    tree.item(iid, values=values)
+                else:
+                    tree.insert("", "end", iid=iid, values=values)
+            for iid in tree.get_children():
+                if iid not in visible_ids:
+                    tree.delete(iid)
+
+            active = self._queue_active_task
+            progress_bar = self.download_progress
+            if progress_bar is not None and progress_bar.winfo_exists():
+                if active is None:
+                    progress_bar.stop()
+                    progress_bar.configure(mode="determinate", maximum=100)
+                    progress_bar["value"] = 0
+                    self.progress_label.config(text=self.tr("download_starting"))
+                    self.download_pause_button.config(state="disabled", text=self.tr("pause_download"))
+                    self.download_cancel_button.config(state="disabled", text=self.tr("cancel_download"))
+                else:
+                    total = active.get("total")
+                    transferred = active.get("transferred", 0)
+                    if total and total > 0:
+                        progress_bar.stop()
+                        progress_bar.configure(mode="determinate", maximum=total)
+                        progress_bar["value"] = min(transferred, total)
+                        percent = min(100, transferred * 100 / total)
+                        progress_text = self.tr(
+                            "download_progress", self._format_bytes(transferred),
+                            self._format_bytes(total), percent,
+                        )
+                    else:
+                        if progress_bar.cget("mode") != "indeterminate":
+                            progress_bar.configure(mode="indeterminate")
+                            progress_bar.start(12)
+                        progress_text = self.tr("download_transferred", self._format_bytes(transferred))
+                    if self._download_paused:
+                        progress_text = self.tr("download_paused") + " · " + progress_text
+                    self.progress_label.config(text=progress_text)
+                    self.download_pause_button.config(
+                        state="normal",
+                        text=self.tr("resume_download" if self._download_paused else "pause_download"),
+                    )
+                    self.download_cancel_button.config(
+                        state="disabled" if active.get("cancel_event") and active["cancel_event"].is_set() else "normal",
+                        text=self.tr("canceling_download" if active.get("cancel_event") and active["cancel_event"].is_set() else "cancel_download"),
+                    )
         except tk.TclError:
             pass
 
