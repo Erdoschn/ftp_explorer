@@ -1,6 +1,7 @@
 """Tkinter user interface for FTP Explorer."""
 from __future__ import annotations
 
+import os
 import queue
 import sys
 import threading
@@ -43,6 +44,11 @@ class FTPExplorerApp:
         self._download_pause_event = None
         self._download_cancel_event = None
         self._download_paused = False
+        self.download_queue = []
+        self._next_download_id = 1
+        self._queue_active_task = None
+        self._download_manager_dialog = None
+        self._download_tree = None
         self.secure = True
         self.ftp_client = None  # Reuse one authenticated session for navigation and downloads.
         self.developer_mode = developer_mode_enabled()
@@ -227,6 +233,11 @@ class FTPExplorerApp:
         self.download_button = self.theme.create_button(toolbar, text=self.tr("download"),
                                           style="Accent.TButton", command=self.download)
         self.download_button.pack(side="right")
+        self.download_queue_button = self.theme.create_button(
+            toolbar, text=self.tr("download_queue_count", 0),
+            style="Quiet.TButton", command=self.open_download_manager,
+        )
+        self.download_queue_button.pack(side="right", padx=(0, 8))
 
         self.progress_frame, progress_content = self.theme.create_card(content, padding=10)
         self.progress_label = ttk.Label(progress_content, text="", style="Muted.TLabel")
@@ -267,7 +278,7 @@ class FTPExplorerApp:
         table.pack(fill="both", expand=True)
         self.tree = ttk.Treeview(
             table, columns=("name", "type", "size", "modified"),
-            show="headings", selectmode="browse",
+            show="headings", selectmode="extended",
         )
         for col in ("name", "type", "size", "modified"):
             self.tree.heading(col, text=self.tr(col), command=lambda key=col: self.sort_by_column(key))
@@ -337,6 +348,7 @@ class FTPExplorerApp:
         self.connect_button.config(text=self.tr("connect"))
         self.disconnect_button.config(text=self.tr("disconnect"))
         self.download_button.config(text=self.tr("download"))
+        self.download_queue_button.config(text=self.tr("download_queue_count", len(self.download_queue)))
         self.download_pause_button.config(text=self.tr("resume_download" if self._download_paused else "pause_download"))
         self.download_cancel_button.config(text=self.tr("cancel_download"))
         self.path_title.config(text=self.tr("remote_path"))
@@ -469,6 +481,10 @@ class FTPExplorerApp:
         self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
 
     def _update_download_progress(self, transferred, total):
+        if self._queue_active_task is not None:
+            self._queue_active_task["transferred"] = transferred
+            self._queue_active_task["total"] = total
+            self._refresh_download_manager()
         if not self.progress_frame.winfo_manager():
             self.progress_frame.pack(fill="x", padx=10, pady=(0, 4), before=self.path_card)
         if total and total > 0:
@@ -609,12 +625,37 @@ class FTPExplorerApp:
                     self._close_update_progress()
                     messagebox.showerror(self.tr("update_title"), str(data))
                 elif isinstance(data, DownloadCancelled):
-                    self._hide_download_progress()
-                    self.status_error = False
-                    self.log(self.tr("download_cancelled"))
+                    if self._queue_active_task is not None:
+                        self._queue_active_task["status"] = "cancelled"
+                        self._queue_active_task = None
+                        self._hide_download_progress()
+                        self._refresh_download_manager()
+                        self.status_error = False
+                        self.log(self.tr("download_cancelled"))
+                        self._start_next_download()
+                    else:
+                        self._hide_download_progress()
+                        self.status_error = False
+                        self.log(self.tr("download_cancelled"))
                     self._update_status()
                 elif isinstance(data, FTPSUnavailable):
+                    if self._queue_active_task is not None:
+                        self._queue_active_task["status"] = "queued"
+                        self._queue_active_task = None
+                        self._hide_download_progress()
+                        self._refresh_download_manager()
                     self._offer_plain_ftp_fallback(data)
+                elif event == "error" and self._queue_active_task is not None:
+                    failed = self._queue_active_task
+                    failed["status"] = "failed"
+                    failed["error"] = str(data)
+                    self._queue_active_task = None
+                    self._hide_download_progress()
+                    self.log(self.tr("error_prefix", data))
+                    self._refresh_download_manager()
+                    self.status_error = True
+                    self._update_status()
+                    self._start_next_download()
                 else:
                     self._hide_download_progress()
                     self.connect_button.config(state="normal")
@@ -666,6 +707,7 @@ class FTPExplorerApp:
             self.log(self.tr("connection_security", "FTPS" if self.secure else "FTP"))
             self.log(self.tr("current_directory", self.current_path))
             self._update_status()
+            self._start_next_download()
 
         self._run_async(task, done, status_message="connecting_status", connecting=True)
 
@@ -1086,47 +1128,180 @@ class FTPExplorerApp:
         self.change_directory(parent)
 
     def download(self):
-        # Avoid opening a save dialog or showing a progress row when another FTP
-        # operation already owns the serialized connection worker.
+        """Add selected remote files to the serial download queue."""
         if self.busy:
             return
-        item = self.selected_item()
-        if not item:
+        selected = [self.items[iid] for iid in self.tree.selection() if iid in self.items]
+        files = [item for item in selected if item.get("type") == "File"]
+        if not files:
             messagebox.showinfo(self.tr("download"), self.tr("select_file"))
             return
-        if item.get("type") != "File":
-            return
-        filename = item["name"]
-        if any(char in filename for char in ("\r", "\n", "\x00")):
-            messagebox.showerror(self.tr("invalid_url"), self.tr("invalid_filename"))
-            return
-        destination = filedialog.asksaveasfilename(initialfile=filename.split("/")[-1])
-        if not destination:
-            return
-        self.log(self.tr("downloading", filename))
+        for item in files:
+            if any(char in item.get("name", "") for char in ("\\r", "\\n", "\\x00")):
+                messagebox.showerror(self.tr("invalid_url"), self.tr("invalid_filename"))
+                return
+        if len(files) == 1:
+            destination = filedialog.asksaveasfilename(initialfile=files[0]["name"].split("/")[-1])
+            if not destination:
+                return
+            destinations = [destination]
+        else:
+            directory = filedialog.askdirectory(mustexist=True)
+            if not directory:
+                return
+            destinations, reserved = [], set()
+            for item in files:
+                basename = item["name"].split("/")[-1]
+                candidate = os.path.join(directory, basename)
+                stem, extension = os.path.splitext(candidate)
+                suffix = 2
+                while candidate.lower() in reserved or os.path.exists(candidate):
+                    candidate = f"{stem} ({suffix}){extension}"
+                    suffix += 1
+                reserved.add(candidate.lower())
+                destinations.append(candidate)
 
-        self._download_pause_event = threading.Event()
-        self._download_pause_event.set()
-        self._download_cancel_event = threading.Event()
+        added = 0
+        for item, destination in zip(files, destinations):
+            remote_path = self.current_path
+            identity = (remote_path, item["name"], os.path.normcase(os.path.abspath(destination)))
+            if any(task["identity"] == identity for task in self.download_queue):
+                continue
+            self.download_queue.append({
+                "id": self._next_download_id, "identity": identity,
+                "remote_path": remote_path, "filename": item["name"],
+                "destination": destination, "size": item.get("size"),
+                "transferred": 0, "total": None, "status": "queued",
+                "pause_event": None, "cancel_event": None, "error": "",
+            })
+            self._next_download_id += 1
+            added += 1
+        self._refresh_download_manager()
+        if added:
+            self.log(self.tr("download_queue_added", added))
+        self._start_next_download()
 
-        def task(passive, report_progress):
+    def open_download_manager(self):
+        """Show queued, active, and completed transfers for this session."""
+        if self._download_manager_dialog is not None:
+            try:
+                if self._download_manager_dialog.winfo_exists():
+                    self._download_manager_dialog.deiconify()
+                    self._download_manager_dialog.lift()
+                    return
+            except tk.TclError:
+                pass
+        dialog = tk.Toplevel(self.root)
+        dialog.title(self.tr("download_manager"))
+        dialog.transient(self.root)
+        dialog.geometry("900x440")
+        dialog.minsize(700, 320)
+        self._download_manager_dialog = dialog
+        outer = ttk.Frame(dialog, padding=14)
+        outer.pack(fill="both", expand=True)
+        columns = ("name", "destination", "progress", "status")
+        tree = ttk.Treeview(outer, columns=columns, show="headings", selectmode="extended")
+        self._download_tree = tree
+        for key, width in (("name", 210), ("destination", 330), ("progress", 130), ("status", 110)):
+            tree.heading(key, text=self.tr("queue_" + key))
+            tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
+        scrollbar = self.theme.create_scrollbar(outer, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        actions = ttk.Frame(dialog, padding=(14, 0, 14, 14))
+        actions.pack(fill="x")
+        self.theme.create_button(actions, text=self.tr("remove_queued"), style="Quiet.TButton",
+                                 command=self._remove_queued_downloads).pack(side="left")
+        self.theme.create_button(actions, text=self.tr("clear_finished"), style="Quiet.TButton",
+                                 command=self._clear_finished_downloads).pack(side="left", padx=(8, 0))
+        self.theme.create_button(actions, text=self.tr("close"), style="Accent.TButton",
+                                 command=dialog.destroy).pack(side="right")
+        dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+        dialog.bind("<Destroy>", lambda event: self._on_download_manager_destroy(event, dialog))
+        self._refresh_download_manager()
+
+    def _on_download_manager_destroy(self, event, dialog):
+        if event.widget is dialog:
+            self._download_manager_dialog = None
+            self._download_tree = None
+
+    def _refresh_download_manager(self):
+        count = sum(task["status"] in {"queued", "downloading"} for task in self.download_queue)
+        self.download_queue_button.config(text=self.tr("download_queue_count", count))
+        tree = self._download_tree
+        if tree is None:
+            return
+        try:
+            if not tree.winfo_exists():
+                return
+            tree.delete(*tree.get_children())
+            labels = {key: self.tr("queue_status_" + key) for key in
+                      ("queued", "downloading", "completed", "failed", "cancelled")}
+            for task in self.download_queue:
+                total, transferred = task.get("total"), task.get("transferred", 0)
+                progress = (self.tr("download_progress", self._format_bytes(transferred),
+                                    self._format_bytes(total), min(100, transferred * 100 / total))
+                            if total else self._format_bytes(transferred))
+                tree.insert("", "end", iid=str(task["id"]), values=(
+                    task["filename"], task["destination"], progress, labels.get(task["status"], task["status"]),
+                ))
+        except tk.TclError:
+            pass
+
+    def _remove_queued_downloads(self):
+        if self._download_tree is None:
+            return
+        selected = {int(iid) for iid in self._download_tree.selection()}
+        self.download_queue = [task for task in self.download_queue
+                               if task["id"] not in selected or task["status"] != "queued"]
+        self._refresh_download_manager()
+
+    def _clear_finished_downloads(self):
+        self.download_queue = [task for task in self.download_queue
+                               if task["status"] not in {"completed", "failed", "cancelled"}]
+        self._refresh_download_manager()
+
+    def _start_next_download(self):
+        """Run one queued transfer at a time on the shared FTP control session."""
+        if self.busy or self._queue_active_task is not None or not self.connected:
+            return
+        task_item = next((task for task in self.download_queue if task["status"] == "queued"), None)
+        if task_item is None:
+            self._hide_download_progress()
+            return
+        task_item["status"] = "downloading"
+        task_item["pause_event"] = threading.Event()
+        task_item["pause_event"].set()
+        task_item["cancel_event"] = threading.Event()
+        self._queue_active_task = task_item
+        self._download_pause_event = task_item["pause_event"]
+        self._download_cancel_event = task_item["cancel_event"]
+        self._download_paused = False
+        self._start_download_progress()
+        self._refresh_download_manager()
+        self.log(self.tr("downloading", task_item["filename"]))
+
+        def run(passive, report_progress):
             client = self._active_client(passive)
             try:
                 return client.download_file(
-                    self.current_path, filename, destination,
-                    progress_callback=report_progress,
-                    total_size_hint=item.get("size"),
-                    pause_event=self._download_pause_event,
-                    cancel_event=self._download_cancel_event,
+                    task_item["remote_path"], task_item["filename"], task_item["destination"],
+                    progress_callback=report_progress, total_size_hint=task_item.get("size"),
+                    pause_event=task_item["pause_event"], cancel_event=task_item["cancel_event"],
                 )
             except Exception:
                 self._close_session()
                 raise
 
         def done(path):
+            task_item["status"] = "completed"
+            task_item["transferred"] = task_item.get("total") or task_item.get("transferred", 0)
+            self._queue_active_task = None
             self._hide_download_progress()
             self.log(self.tr("downloaded", path))
-            messagebox.showinfo(self.tr("download_complete"), self.tr("saved_to", path))
+            self._refresh_download_manager()
+            self._start_next_download()
 
-        self._start_download_progress()
-        self._run_async(task, done, with_progress=True, status_message="downloading_file")
+        self._run_async(run, done, with_progress=True, status_message="downloading_file")
+
