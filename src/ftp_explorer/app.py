@@ -395,7 +395,7 @@ class FTPExplorerApp:
             self._indicator_after_id = None
             return
         self._indicator_phase = not self._indicator_phase
-        color = self.theme.palette["warning"] if self._indicator_phase else "#F7DFA6"
+        color = self.theme.palette["warning"] if self._indicator_phase else "#F9E3A2"
         self._set_indicator(color)
         self._indicator_after_id = self.root.after(480, self._animate_connecting_indicator)
 
