@@ -355,6 +355,7 @@ class FTPExplorerApp:
         self.files_hint_label.config(text=self.tr("files_hint"))
         self.log_title.config(text=self.tr("connection_log"))
         self._update_sort_headings()
+        self._refresh_download_manager()
         self._update_status()
 
     def _configure_file_columns(self):
@@ -739,11 +740,14 @@ class FTPExplorerApp:
         self.log(self.tr("fallback_plain_ftp"))
         self.connect_button.config(state="disabled")
 
-        def task(passive):
+        def task(passive, report_stage):
             client = self._client(passive)
             try:
-                client.connect()
-                entries = client.list_directory(self.current_path)
+                client.connect(progress_callback=lambda value: report_stage(value * 0.45))
+                entries = client.list_directory(
+                    self.current_path,
+                    progress_callback=lambda value: report_stage(0.45 + value * 0.55),
+                )
                 return client, entries
             except Exception:
                 client.close()
@@ -762,7 +766,7 @@ class FTPExplorerApp:
             self._update_status()
             self._start_next_download()
 
-        self._run_async(task, done, status_message="connecting_status", connecting=True)
+        self._run_async(task, done, status_message="connecting_status", connecting=True, staged=True)
 
     def _finish_update_check(self, message):
         """Restore the settings controls and show the result of a manual update check."""
