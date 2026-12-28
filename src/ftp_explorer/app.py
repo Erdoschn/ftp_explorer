@@ -741,6 +741,7 @@ class FTPExplorerApp:
             self.log(self.tr("connection_security", "FTP"))
             self.log(self.tr("current_directory", self.current_path))
             self._update_status()
+            self._start_next_download()
 
         self._run_async(task, done, status_message="connecting_status", connecting=True)
 
