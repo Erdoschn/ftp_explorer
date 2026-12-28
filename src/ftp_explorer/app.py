@@ -338,8 +338,13 @@ class FTPExplorerApp:
         self.disconnect_button.config(text=self.tr("disconnect"))
         self.download_button.config(text=self.tr("download"))
         self.download_queue_button.config(text=self.tr("download_queue_count", len(self.download_queue)))
-        self.download_pause_button.config(text=self.tr("resume_download" if self._download_paused else "pause_download"))
-        self.download_cancel_button.config(text=self.tr("cancel_download"))
+        # The download controls are created lazily with the Download Manager.
+        if self.download_pause_button is not None:
+            self.download_pause_button.config(
+                text=self.tr("resume_download" if self._download_paused else "pause_download")
+            )
+        if self.download_cancel_button is not None:
+            self.download_cancel_button.config(text=self.tr("cancel_download"))
         self.path_title.config(text=self.tr("remote_path"))
         self.files_title.config(text=self.tr("remote_files"))
         self.files_hint_label.config(text=self.tr("files_hint"))
