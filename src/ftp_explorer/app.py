@@ -466,10 +466,14 @@ class FTPExplorerApp:
         if self._download_paused:
             self._download_paused = False
             self._download_pause_event.set()
+            if self._queue_active_task is not None:
+                self._queue_active_task["status"] = "downloading"
             self.operation_status = "downloading_file"
         else:
             self._download_paused = True
             self._download_pause_event.clear()
+            if self._queue_active_task is not None:
+                self._queue_active_task["status"] = "paused"
             self.operation_status = "download_paused"
         self._refresh_download_manager()
         self._update_status()
@@ -481,6 +485,8 @@ class FTPExplorerApp:
         self._download_cancel_event.set()
         if self._download_pause_event is not None:
             self._download_pause_event.set()
+        if self._queue_active_task is not None:
+            self._queue_active_task["status"] = "canceling"
         self.operation_status = "canceling_download"
         self._refresh_download_manager()
         self._update_status()
@@ -1234,12 +1240,14 @@ class FTPExplorerApp:
         outer.pack(fill="both", expand=True)
         list_frame = ttk.Frame(outer)
         list_frame.pack(fill="both", expand=True)
-        columns = ("name", "destination", "progress", "status")
+        columns = ("name", "destination", "progress", "status", "actions")
         tree = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="extended")
         self._download_tree = tree
-        for key, width in (("name", 210), ("destination", 330), ("progress", 130), ("status", 110)):
+        for key, width in (("name", 190), ("destination", 280), ("progress", 120),
+                           ("status", 95), ("actions", 150)):
             tree.heading(key, text=self.tr("queue_" + key))
             tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
+        tree.bind("<ButtonRelease-1>", self._handle_queue_action_click, add="+")
         scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
         tree.configure(yscrollcommand=scrollbar.set)
         tree.pack(side="left", fill="both", expand=True)
@@ -1285,8 +1293,24 @@ class FTPExplorerApp:
             self.download_cancel_button = None
 
     def _refresh_download_manager(self):
-        count = sum(task["status"] in {"queued", "downloading"} for task in self.download_queue)
-        self.download_queue_button.config(text=self.tr("download_queue_count", count))
+        count = sum(task["status"] in {"queued", "downloading", "paused", "canceling"} for task in self.download_queue)
+        active = self._queue_active_task
+        if active is not None:
+            total = active.get("total")
+            if self._download_paused:
+                suffix = self.tr("queue_button_paused")
+            elif total and total > 0:
+                suffix = self.tr("queue_button_progress", min(100, active.get("transferred", 0) * 100 / total))
+            else:
+                suffix = self.tr("queue_button_active")
+        elif any(task["status"] == "failed" for task in self.download_queue):
+            suffix = self.tr("queue_button_failed")
+        else:
+            suffix = ""
+        button_text = self.tr("download_queue_count", count)
+        if suffix:
+            button_text += " · " + suffix
+        self.download_queue_button.config(text=button_text)
         tree = self._download_tree
         if tree is None:
             return
@@ -1294,7 +1318,7 @@ class FTPExplorerApp:
             if not tree.winfo_exists():
                 return
             labels = {key: self.tr("queue_status_" + key) for key in
-                      ("queued", "downloading", "completed", "failed", "cancelled")}
+                      ("queued", "downloading", "paused", "canceling", "completed", "failed", "cancelled")}
             visible_ids = set()
             for task in self.download_queue:
                 iid = str(task["id"])
@@ -1303,9 +1327,15 @@ class FTPExplorerApp:
                 progress = (self.tr("download_progress", self._format_bytes(transferred),
                                     self._format_bytes(total), min(100, transferred * 100 / total))
                             if total else self._format_bytes(transferred))
+                action_text = {
+                    "queued": self.tr("cancel_download"),
+                    "downloading": self.tr("pause_download") + "   " + self.tr("cancel_download"),
+                    "paused": self.tr("resume_download") + "   " + self.tr("cancel_download"),
+                    "failed": self.tr("remove_task"),
+                }.get(task["status"], "")
                 values = (
                     task["filename"], task["destination"], progress,
-                    labels.get(task["status"], task["status"]),
+                    labels.get(task["status"], task["status"]), action_text,
                 )
                 if tree.exists(iid):
                     tree.item(iid, values=values)
@@ -1355,6 +1385,55 @@ class FTPExplorerApp:
                     )
         except tk.TclError:
             pass
+
+    def _handle_queue_action_click(self, event):
+        """Dispatch the action clicked in the queue row's final column."""
+        tree = self._download_tree
+        if tree is None or tree.identify_column(event.x) != "#5":
+            return
+        iid = tree.identify_row(event.y)
+        if not iid:
+            return
+        cell = tree.bbox(iid, "#5")
+        self._act_on_download_task(int(iid), event.x - cell[0] if cell else 0)
+
+    def _act_on_download_task(self, task_id, local_x=0):
+        """Apply pause, resume, cancel, or remove to exactly one queue item."""
+        task = next((item for item in self.download_queue if item["id"] == task_id), None)
+        if task is None:
+            return
+        status = task["status"]
+        if status == "queued":
+            task["status"] = "cancelled"
+        elif status == "downloading" and task is self._queue_active_task:
+            width = self._download_tree.column("#5", "width") if self._download_tree else 150
+            if local_x >= width * 0.52:
+                self._cancel_task(task)
+            else:
+                self._toggle_download_pause()
+        elif status == "paused" and task is self._queue_active_task:
+            width = self._download_tree.column("#5", "width") if self._download_tree else 150
+            if local_x >= width * 0.52:
+                self._cancel_task(task)
+            else:
+                self._toggle_download_pause()
+        elif status == "failed":
+            self.download_queue.remove(task)
+        self._refresh_download_manager()
+
+    def _cancel_task(self, task):
+        """Cancel one active task, releasing a paused worker for cleanup."""
+        if task is not self._queue_active_task:
+            if task["status"] == "queued":
+                task["status"] = "cancelled"
+            return
+        cancel_event = task.get("cancel_event")
+        pause_event = task.get("pause_event")
+        if cancel_event is not None:
+            cancel_event.set()
+        if pause_event is not None:
+            pause_event.set()
+        task["status"] = "canceling"
 
     def _remove_queued_downloads(self):
         if self._download_tree is None:
