@@ -51,6 +51,7 @@ class StatusPresentationTests(unittest.TestCase):
         app.theme = Mock()
         app.theme.palette = {"success": "#23865B", "warning": "#B7791F"}
         app.status_spinner = Mock()
+        app.status_progress_label = Mock()
         app.status_indicator = Mock()
         app._set_indicator = Mock()
         app._connecting = False
