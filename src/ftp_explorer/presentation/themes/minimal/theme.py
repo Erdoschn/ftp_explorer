@@ -264,7 +264,7 @@ class ThemePack:
         "accent_hover": "#1E55C4",
         "accent_pressed": "#1949A8",
         "success": "#23865B",
-        "warning": "#B7791F",
+        "warning": "#F0B429",
         "danger": "#B54747",
         "row_alt": "#FAF5EE",
         "selection": "#F3E5D4",
