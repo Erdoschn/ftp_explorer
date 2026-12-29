@@ -39,6 +39,25 @@ class AppEventOwnershipTests(unittest.TestCase):
         app._update_status.assert_not_called()
         _showerror.assert_called_once()
 
+class ConnectionErrorVisibilityTests(unittest.TestCase):
+    """A failed connection must expose the underlying server/network error."""
+
+    @patch("ftp_explorer.app.messagebox.showerror")
+    def test_connection_error_is_logged_and_shown(self, showerror):
+        app = AppEventOwnershipTests().make_app(
+            ("error", RuntimeError("530 Login incorrect"), None)
+        )
+        app._connecting = True
+        app.log = Mock()
+        app._operation_progress = 43.0
+
+        app._process_events()
+
+        app.log.assert_called_once()
+        showerror.assert_called_once_with("connection_failed", "530 Login incorrect")
+        self.assertFalse(app.busy)
+
+
 class StatusPresentationTests(unittest.TestCase):
     """The plain-FTP status exposes its security warning as a separate segment."""
 

@@ -75,6 +75,62 @@ class FTPExplorerApp:
     def tr(self, key, *args):
         return translate(key, self.language, *args)
 
+    def _attach_entry_context_menu(self, entry):
+        """Add a native-feeling right-click edit menu to an editable entry."""
+        menu = tk.Menu(entry, tearoff=0)
+
+        def has_selection():
+            try:
+                return bool(entry.selection_present())
+            except (AttributeError, tk.TclError):
+                return False
+
+        def can_paste():
+            try:
+                entry.clipboard_get()
+                return str(entry.cget("state")) != "readonly"
+            except tk.TclError:
+                return False
+
+        def paste():
+            entry.event_generate("<<Paste>>")
+
+        def copy():
+            if has_selection():
+                entry.event_generate("<<Copy>>")
+
+        def delete():
+            if has_selection() and str(entry.cget("state")) != "readonly":
+                entry.delete("sel.first", "sel.last")
+
+        def select_all():
+            entry.selection_range(0, "end")
+            entry.icursor("end")
+
+        menu.add_command(label=self.tr("paste"), command=paste)
+        menu.add_command(label=self.tr("copy"), command=copy)
+        menu.add_command(label=self.tr("delete"), command=delete)
+        menu.add_separator()
+        menu.add_command(label=self.tr("select_all"), command=select_all)
+
+        def show_menu(event):
+            entry.focus_set()
+            menu.entryconfigure(0, state="normal" if can_paste() else "disabled")
+            menu.entryconfigure(1, state="normal" if has_selection() else "disabled")
+            menu.entryconfigure(
+                2,
+                state="normal" if has_selection() and str(entry.cget("state")) != "readonly"
+                else "disabled",
+            )
+            try:
+                menu.tk_popup(event.x_root, event.y_root)
+            finally:
+                menu.grab_release()
+            return "break"
+
+        entry.bind("<Button-3>", show_menu, add="+")
+        entry._edit_context_menu = menu
+
     def _set_log_visibility(self):
         if self.developer_mode:
             if not self.log_frame.winfo_manager():
@@ -209,6 +265,7 @@ class FTPExplorerApp:
         self.url_entry.bind("<FocusIn>", self._activate_url_entry)
         self.url_entry.bind("<FocusOut>", self._normalize_url_entry)
         self.url_entry.bind("<KeyRelease>", self._mark_url_entry_edited)
+        self._attach_entry_context_menu(self.url_entry)
 
         # Anchor the status and connection controls to the right edge as one group.
         # Packing the children left-to-right preserves their existing relative order.
@@ -628,11 +685,15 @@ class FTPExplorerApp:
                     self._connecting = False
                     self._update_status()
                 elif event == "error":
+                    was_connecting = self._connecting
+                    self.log(self.tr("error_prefix", data))
                     self.busy = False
                     self.operation_status = None
                     self._connecting = False
                     self._operation_progress = 0.0
                     self._update_status()
+                    if was_connecting:
+                        messagebox.showerror(self.tr("connection_failed"), str(data))
                 elif event == "update_available":
                     self._finish_update_check(self.tr("update_found", data["version"]))
                     self._show_update_dialog(data)
