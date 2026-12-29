@@ -134,7 +134,7 @@ class FTPExplorerApp:
     def _set_log_visibility(self):
         if self.developer_mode:
             if not self.log_frame.winfo_manager():
-                self.log_frame.pack(fill="x", pady=(12, 0))
+                self.log_frame.pack(side="bottom", fill="x", pady=(12, 0))
         elif self.log_frame.winfo_manager():
             self.log_frame.pack_forget()
 
@@ -313,6 +313,21 @@ class FTPExplorerApp:
 
         self.path_card, path_content = self.theme.create_card(content, padding=(14, 10))
         self.path_card.pack(fill="x", pady=(0, 10))
+
+        # Reserve the bottom of the content area for diagnostics before the
+        # expandable file browser is packed; otherwise the browser can consume
+        # the entire cavity and leave this panel clipped out of view.
+        self.log_frame, log_content = self.theme.create_card(content, padding=10)
+        self.log_title = ttk.Label(log_content, text=self.tr("connection_log"), style="Section.TLabel")
+        self.log_title.pack(anchor="w")
+        self.log_text = tk.Text(
+            log_content, height=7, state="disabled", relief="flat",
+            borderwidth=0, padx=8, pady=8, wrap="word",
+            background=self.theme.palette["surface"],
+            foreground=self.theme.palette["text"],
+        )
+        self.log_text.pack(fill="both", expand=True, pady=(6, 0))
+        self._set_log_visibility()
         self.path_title = ttk.Label(path_content, text=self.tr("remote_path"), style="Muted.TLabel")
         self.path_title.pack(side="left")
         self.path_label = ttk.Label(path_content, text="/", style="Path.TLabel")
@@ -347,17 +362,6 @@ class FTPExplorerApp:
         self.theme.configure_tree(self.tree)
         self.tree.bind("<Double-1>", self.open_selected)
 
-        self.log_frame, log_content = self.theme.create_card(content, padding=10)
-        self.log_title = ttk.Label(log_content, text=self.tr("connection_log"), style="Section.TLabel")
-        self.log_title.pack(anchor="w")
-        self.log_text = tk.Text(
-            log_content, height=7, state="disabled", relief="flat",
-            borderwidth=0, padx=8, pady=8, wrap="word",
-            background=self.theme.palette["surface"],
-            foreground=self.theme.palette["text"],
-        )
-        self.log_text.pack(fill="both", expand=True, pady=(6, 0))
-        self._set_log_visibility()
 
     def _activate_url_entry(self, event=None):
         """Remove the visual FTPS placeholder so pasted URLs replace it directly."""
@@ -686,14 +690,19 @@ class FTPExplorerApp:
                     self._update_status()
                 elif event == "error":
                     was_connecting = self._connecting
-                    self.log(self.tr("error_prefix", data))
                     self.busy = False
                     self.operation_status = None
                     self._connecting = False
                     self._operation_progress = 0.0
                     self._update_status()
-                    if was_connecting:
-                        messagebox.showerror(self.tr("connection_failed"), str(data))
+                    if isinstance(data, FTPSUnavailable):
+                        # Retry in plain FTP only after an explicitly requested FTPS
+                        # connection receives a server response saying AUTH TLS is unsupported.
+                        self._offer_plain_ftp_fallback(data)
+                    else:
+                        self.log(self.tr("error_prefix", data))
+                        if was_connecting:
+                            messagebox.showerror(self.tr("connection_failed"), str(data))
                 elif event == "update_available":
                     self._finish_update_check(self.tr("update_found", data["version"]))
                     self._show_update_dialog(data)
@@ -796,8 +805,11 @@ class FTPExplorerApp:
             messagebox.showerror(self.tr("invalid_url"), str(exc))
             return
         self.current_path = self.settings.initial_path
-        self.secure = True
-        self.log(self.tr("connecting_ftps", self.settings.host, self.settings.port))
+        # Respect the explicitly selected URL scheme: ftp:// never attempts TLS.
+        self.secure = self.settings.secure
+        protocol = "FTPS" if self.secure else "FTP"
+        log_key = "connecting_ftps" if self.secure else "connecting"
+        self.log(self.tr(log_key, self.settings.host, self.settings.port))
 
         def task(passive, report_stage):
             client = self._client(passive)

@@ -39,6 +39,20 @@ class AppEventOwnershipTests(unittest.TestCase):
         app._update_status.assert_not_called()
         _showerror.assert_called_once()
 
+class DeveloperLogVisibilityTests(unittest.TestCase):
+    def test_log_panel_is_reserved_at_bottom(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.developer_mode = True
+        app.log_frame = Mock()
+        app.log_frame.winfo_manager.return_value = ""
+
+        app._set_log_visibility()
+
+        app.log_frame.pack.assert_called_once_with(
+            side="bottom", fill="x", pady=(12, 0),
+        )
+
+
 class ConnectionErrorVisibilityTests(unittest.TestCase):
     """A failed connection must expose the underlying server/network error."""
 

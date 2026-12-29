@@ -20,6 +20,10 @@ class FTPClientParsingTests(unittest.TestCase):
     def test_accept_ftps_scheme(self):
         self.assertEqual(parse_ftp_url("ftps://example.com").host, "example.com")
 
+    def test_url_scheme_selects_transport_security(self):
+        self.assertFalse(parse_ftp_url("ftp://example.com").secure)
+        self.assertTrue(parse_ftp_url("ftps://example.com").secure)
+
     @patch("ftp_explorer.ftp_client.ftplib.FTP_TLS")
     def test_auth_tls_unsupported_raises_downgrade_signal(self, ftp_tls):
         import ftplib
@@ -79,6 +83,17 @@ class FTPClientParsingTests(unittest.TestCase):
         instance.login.assert_called_once()
         instance.prot_p.assert_called_once()
         instance.set_pasv.assert_called_once()
+
+    @patch("ftp_explorer.ftp_client.ftplib.FTP_TLS")
+    @patch("ftp_explorer.ftp_client.ftplib.FTP")
+    def test_explicit_plain_ftp_never_constructs_tls_client(self, ftp_plain, ftp_tls):
+        client = FTPClient(FTPSettings("example.com", 21), secure=False)
+        client.connect()
+        ftp_plain.assert_called_once()
+        ftp_tls.assert_not_called()
+        ftp_plain.return_value.connect.assert_called_once_with("example.com", 21)
+        ftp_plain.return_value.login.assert_called_once()
+        ftp_plain.return_value.set_pasv.assert_called_once()
 
     @patch("ftp_explorer.ftp_client.ftplib.FTP")
     def test_plain_ftp_connect_progress_is_one_monotonic_range(self, ftp_plain):

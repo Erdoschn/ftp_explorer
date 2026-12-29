@@ -29,6 +29,7 @@ class FTPSettings:
     username: str = "anonymous"
     password: str = field(default="", repr=False)
     initial_path: str = "/"
+    secure: bool = True
 
 
 def parse_ftp_url(raw_url: str) -> FTPSettings:
@@ -56,6 +57,7 @@ def parse_ftp_url(raw_url: str) -> FTPSettings:
         username=username,
         password=password,
         initial_path=path,
+        secure=parsed.scheme.lower() == "ftps",
     )
 
 
