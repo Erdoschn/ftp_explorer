@@ -631,6 +631,8 @@ class FTPExplorerApp:
                     ):
                         self.events.put(("progress", (transferred, total), None))
                         last_progress_at = now
+                def report_diagnostic(message):
+                    self.events.put(("diagnostic", message, None))
                 def report_stage(progress):
                     # All phases share one operation-wide range. The UI applies a
                     # second monotonic guard in case callbacks arrive out of order.
@@ -656,6 +658,9 @@ class FTPExplorerApp:
         try:
             while True:
                 event, data, result = self.events.get_nowait()
+                if event == "diagnostic":
+                    self.log(data)
+                    continue
                 if event == "progress":
                     self._update_download_progress(*data)
                     continue
@@ -790,7 +795,10 @@ class FTPExplorerApp:
     def _client(self, passive):
         if self.settings is None:
             raise RuntimeError("FTP connection settings are missing")
-        return FTPClient(self.settings, passive=passive, secure=self.secure)
+        return FTPClient(
+            self.settings, passive=passive, secure=self.secure,
+            diagnostic_callback=lambda message: self.events.put(("diagnostic", message, None)),
+        )
 
     def connect(self):
         # A visible placeholder is not a server address and must never be parsed.
@@ -810,6 +818,7 @@ class FTPExplorerApp:
         protocol = "FTPS" if self.secure else "FTP"
         log_key = "connecting_ftps" if self.secure else "connecting"
         self.log(self.tr(log_key, self.settings.host, self.settings.port))
+        self.log(f"[CONNECT] Requested scheme: {'ftps' if self.secure else 'ftp'}; target={self.settings.host}:{self.settings.port}; timeout=20s; passive={self.passive_var.get()}")
 
         def task(passive, report_stage):
             client = self._client(passive)

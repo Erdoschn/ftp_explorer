@@ -5,7 +5,9 @@ from __future__ import annotations
 import ftplib
 import os
 import re
+import socket
 import ssl
+import time
 import tempfile
 import threading
 from dataclasses import dataclass, field
@@ -103,15 +105,20 @@ def parse_list_line(line: str) -> dict | None:
 class FTPClient:
     """Manage one FTP or explicit-FTPS session and its remote file operations."""
 
-    def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20, secure: bool = True):
+    def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20, secure: bool = True, diagnostic_callback=None):
         self.settings = settings
         self.passive = passive
         self.timeout = timeout
         self.secure = secure
+        self.diagnostic_callback = diagnostic_callback
         self.ftp: ftplib.FTP | ftplib.FTP_TLS | None = None
 
+    def _diagnostic(self, message: str) -> None:
+        if self.diagnostic_callback is not None:
+            self.diagnostic_callback(message)
+
     def connect(self, progress_callback=None) -> None:
-        """Establish and authenticate the control connection, reporting completed phases."""
+        """Establish and authenticate the control connection with phase diagnostics."""
         def report(value):
             if progress_callback is not None:
                 progress_callback(value)
@@ -119,36 +126,70 @@ class FTPClient:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
             ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
-        def run_phase(action, start, end):
-            # Each protocol phase occupies a fixed slice of one operation-wide bar.
-            # Blocking commands report real boundaries without inventing progress.
+        def run_phase(name, action, start, end):
+            # Log actual elapsed time and the exact protocol phase that failed.
             report(start)
-            result = action()
+            started = time.monotonic()
+            self._diagnostic(f"[FTP] {name}: started")
+            try:
+                result = action()
+            except Exception as exc:
+                elapsed = time.monotonic() - started
+                self._diagnostic(
+                    f"[FTP] {name}: FAILED after {elapsed:.3f}s; "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                raise
+            elapsed = time.monotonic() - started
+            self._diagnostic(f"[FTP] {name}: completed in {elapsed:.3f}s")
+            if result is not None and name in {"TCP connect", "FTP login"}:
+                self._diagnostic(f"[FTP] {name} server reply: {result}")
             report(end)
             return result
 
+        self._diagnostic(
+            f"[FTP] Starting {'explicit FTPS' if self.secure else 'plain FTP'} "
+            f"connection to {self.settings.host}:{self.settings.port}; "
+            f"socket timeout={self.timeout}s; passive mode={self.passive}"
+        )
         try:
+            dns_started = time.monotonic()
+            self._diagnostic(f"[DNS] Resolving {self.settings.host}...")
+            try:
+                addresses = socket.getaddrinfo(self.settings.host, self.settings.port, type=socket.SOCK_STREAM)
+            except Exception as exc:
+                self._diagnostic(
+                    f"[DNS] FAILED after {time.monotonic() - dns_started:.3f}s; "
+                    f"{type(exc).__name__}: {exc}"
+                )
+                raise
+            unique_addresses = list(dict.fromkeys(item[4][0] for item in addresses))
+            self._diagnostic(
+                f"[DNS] Resolved in {time.monotonic() - dns_started:.3f}s: "
+                f"{', '.join(unique_addresses)}"
+            )
             if self.secure:
-                run_phase(lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.20)
+                run_phase("TCP connect", lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.20)
                 try:
-                    run_phase(ftp.auth, 0.20, 0.42)
+                    run_phase("TLS AUTH handshake", ftp.auth, 0.20, 0.42)
                 except ftplib.error_perm as exc:
                     # Only explicit "AUTH TLS unsupported" responses may trigger a downgrade prompt.
                     if str(exc)[:3] in {"500", "502", "504"}:
                         raise FTPSUnavailable(str(exc)) from exc
                     raise
-                run_phase(lambda: ftp.login(self.settings.username, self.settings.password), 0.42, 0.68)
-                run_phase(ftp.prot_p, 0.68, 0.86)
-                run_phase(lambda: ftp.set_pasv(self.passive), 0.86, 0.99)
+                run_phase("FTP login", lambda: ftp.login(self.settings.username, self.settings.password), 0.42, 0.68)
+                run_phase("TLS data-channel protection (PROT P)", ftp.prot_p, 0.68, 0.86)
+                run_phase("Passive-mode setup", lambda: ftp.set_pasv(self.passive), 0.86, 0.99)
             else:
-                run_phase(lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.34)
-                run_phase(lambda: ftp.login(self.settings.username, self.settings.password), 0.34, 0.76)
-                run_phase(lambda: ftp.set_pasv(self.passive), 0.76, 0.99)
+                run_phase("TCP connect", lambda: ftp.connect(self.settings.host, self.settings.port), 0.00, 0.34)
+                run_phase("FTP login", lambda: ftp.login(self.settings.username, self.settings.password), 0.34, 0.76)
+                run_phase("Passive-mode setup", lambda: ftp.set_pasv(self.passive), 0.76, 0.99)
 
         except Exception:
             ftp.close()
             raise
         self.ftp = ftp
+        self._diagnostic("[FTP] Control connection established successfully")
 
     def close(self) -> None:
         """Close the active session, tolerating servers that reject QUIT."""
@@ -188,12 +229,21 @@ class FTPClient:
         # One continuous directory phase: change directory, retrieve listing,
         # then let the outer operation report 100% after its UI callback succeeds.
         report(0.0)
-        ftp.cwd(path)
+        self._diagnostic(f"[FTP] Directory change (CWD): {path}")
+        started = time.monotonic()
+        try:
+            reply = ftp.cwd(path)
+        except Exception as exc:
+            self._diagnostic(f"[FTP] CWD FAILED after {time.monotonic() - started:.3f}s; {type(exc).__name__}: {exc}")
+            raise
+        self._diagnostic(f"[FTP] CWD completed in {time.monotonic() - started:.3f}s; server reply: {reply}")
         report(0.18)
         try:
             # FTP servers do not expose the total entry count. Hold at this phase
             # boundary while entries stream instead of inventing a percentage.
             entries = []
+            listing_started = time.monotonic()
+            self._diagnostic("[FTP] Directory listing: trying MLSD")
             for name, facts in ftp.mlsd():
                 if name in (".", ".."):
                     continue
@@ -204,17 +254,22 @@ class FTPClient:
                     "size": facts.get("size", ""),
                     "modified": facts.get("modify", ""),
                 })
+            self._diagnostic(f"[FTP] MLSD completed in {time.monotonic() - listing_started:.3f}s; {len(entries)} entries")
             report(0.99)
             return entries
         except ftplib.all_errors as mlsd_error:
             mlsd_error_text = str(mlsd_error)
+            self._diagnostic(f"[FTP] MLSD failed after {time.monotonic() - listing_started:.3f}s; {type(mlsd_error).__name__}: {mlsd_error}; trying LIST fallback")
 
         lines: list[str] = []
         try:
             # MLSD fallback stays in the same listing interval; never restart.
+            list_started = time.monotonic()
             ftp.retrlines("LIST", lines.append)
+            self._diagnostic(f"[FTP] LIST completed in {time.monotonic() - list_started:.3f}s; {len(lines)} raw rows")
             report(0.99)
         except ftplib.all_errors as list_error:
+            self._diagnostic(f"[FTP] LIST fallback failed; {type(list_error).__name__}: {list_error}")
             raise RuntimeError(
                 f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"
             ) from list_error
