@@ -157,6 +157,7 @@ class FTPClientParsingTests(unittest.TestCase):
     def test_download_cancellation_is_polled_while_data_socket_is_idle(self):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
+        ftp.size.return_value = None
         data_socket = Mock()
         cancel = threading.Event()
         def interrupt_receive(_size):
@@ -181,6 +182,7 @@ class FTPClientParsingTests(unittest.TestCase):
         client = FTPClient(FTPSettings("example.com", 21))
         client.timeout = 0.01
         ftp = Mock()
+        ftp.size.return_value = None
         data_socket = Mock()
         data_socket.recv.side_effect = socket.timeout()
         ftp.transfercmd.return_value = data_socket

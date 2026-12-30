@@ -14,6 +14,8 @@ class AppEventOwnershipTests(unittest.TestCase):
         app.events = queue.Queue()
         app.events.put(event)
         app.busy = True
+        app._connecting = False
+        app._queue_active_task = None
         app.root = Mock()
         app._update_status = Mock()
         app.tr = lambda key, *args: key
