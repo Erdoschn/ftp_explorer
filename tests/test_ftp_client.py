@@ -154,6 +154,39 @@ class FTPClientParsingTests(unittest.TestCase):
         self.assertEqual(ftp.mlsd.call_count, 2)
         self.assertFalse(client._mlsd_unsupported)
 
+    def test_download_cancellation_is_polled_while_data_socket_is_idle(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        data_socket = Mock()
+        data_socket.recv.side_effect = [__import__("socket").timeout(), b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        cancel = threading.Event()
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with patch("ftp_explorer.ftp_client.time.sleep", side_effect=lambda _: cancel.set()):
+                # The socket timeout allows the next cancellation poll to run.
+                with self.assertRaises(DownloadCancelled):
+                    client.download_file("/", "download.bin", destination, cancel_event=cancel)
+        self.assertTrue(any("RETR FAILED" in line for line in diagnostics))
+        self.assertFalse(os.path.exists(destination))
+
+    def test_download_data_inactivity_becomes_timeout(self):
+        import socket
+        client = FTPClient(FTPSettings("example.com", 21))
+        client.timeout = 0.01
+        ftp = Mock()
+        data_socket = Mock()
+        data_socket.recv.side_effect = socket.timeout()
+        ftp.transfercmd.return_value = data_socket
+        client.ftp = ftp
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(TimeoutError):
+                client.download_file("/", "download.bin", os.path.join(folder, "download.bin"))
+
     def test_download_preserves_part_file_when_commit_fails(self):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()

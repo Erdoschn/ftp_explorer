@@ -19,6 +19,24 @@ class AppEventOwnershipTests(unittest.TestCase):
         app.tr = lambda key, *args: key
         return app
 
+    def test_download_cancel_error_is_handled_as_cancellation(self):
+        from ftp_explorer.ftp_client import DownloadCancelled
+        app = self.make_app(("error", DownloadCancelled("cancelled"), None))
+        app._queue_active_task = {"status": "canceling"}
+        app._hide_download_progress = Mock()
+        app._refresh_download_manager = Mock()
+        app._start_next_download = Mock()
+        app.log = Mock()
+        app.status_error = True
+        app._update_status = Mock()
+
+        app._process_events()
+
+        self.assertIsNone(app._queue_active_task)
+        app.log.assert_called_once()
+        app._start_next_download.assert_called_once()
+        self.assertFalse(app.status_error)
+
     @patch("ftp_explorer.app.messagebox.showinfo")
     def test_manual_no_update_result_preserves_ftp_busy_state(self, _showinfo):
         app = self.make_app(("update_check_none", None, None))

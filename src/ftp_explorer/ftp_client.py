@@ -378,15 +378,52 @@ class FTPClient:
                     if progress_callback:
                         progress_callback(transferred, total_size)
                 transfer_started = time.monotonic()
-                self._diagnostic(f"[DOWNLOAD] RETR {filename}: started")
+                self._diagnostic(
+                    f"[DOWNLOAD] RETR {filename}: started; cancellation polling=1s; "
+                    f"inactivity timeout={self.timeout}s"
+                )
+                data_socket = None
                 try:
-                    final_reply = ftp.retrbinary("RETR " + filename, write_block)
+                    # Use the public ftplib transfer primitives so cancellation is
+                    # checked even when recv() is blocked waiting for the next packet.
+                    data_socket = ftp.transfercmd("RETR " + filename)
+                    data_socket.settimeout(min(1.0, float(self.timeout)))
+                    last_activity = time.monotonic()
+                    while True:
+                        if cancel_event is not None and cancel_event.is_set():
+                            raise DownloadCancelled("Download cancelled by user")
+                        if pause_event is not None and not pause_event.is_set():
+                            while not pause_event.wait(timeout=0.1):
+                                if cancel_event is not None and cancel_event.is_set():
+                                    raise DownloadCancelled("Download cancelled by user")
+                            last_activity = time.monotonic()
+                        try:
+                            block = data_socket.recv(64 * 1024)
+                        except socket.timeout:
+                            if time.monotonic() - last_activity >= self.timeout:
+                                raise TimeoutError(
+                                    f"FTP data connection inactive for {self.timeout}s"
+                                )
+                            continue
+                        if not block:
+                            break
+                        last_activity = time.monotonic()
+                        write_block(block)
+                    data_socket.close()
+                    data_socket = None
+                    final_reply = ftp.voidresp()
                 except Exception as exc:
                     self._diagnostic(
                         f"[DOWNLOAD] RETR FAILED after {time.monotonic() - transfer_started:.3f}s; "
                         f"received={transferred} bytes; {type(exc).__name__}: {exc}"
                     )
                     raise
+                finally:
+                    if data_socket is not None:
+                        try:
+                            data_socket.close()
+                        except OSError:
+                            pass
                 self._diagnostic(
                     f"[DOWNLOAD] RETR completed in {time.monotonic() - transfer_started:.3f}s; "
                     f"received={transferred} bytes; final server reply={final_reply!r}"

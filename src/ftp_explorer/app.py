@@ -700,10 +700,31 @@ class FTPExplorerApp:
                     self._connecting = False
                     self._operation_progress = 0.0
                     self._update_status()
-                    if isinstance(data, FTPSUnavailable):
+                    if isinstance(data, DownloadCancelled):
+                        if self._queue_active_task is not None:
+                            self._queue_active_task["status"] = "cancelled"
+                            self._queue_active_task = None
+                            self._hide_download_progress()
+                            self._refresh_download_manager()
+                        self.status_error = False
+                        self.log(self.tr("download_cancelled"))
+                        self._update_status()
+                        self._start_next_download()
+                    elif isinstance(data, FTPSUnavailable):
                         # Retry in plain FTP only after an explicitly requested FTPS
                         # connection receives a server response saying AUTH TLS is unsupported.
                         self._offer_plain_ftp_fallback(data)
+                    elif self._queue_active_task is not None:
+                        failed = self._queue_active_task
+                        failed["status"] = "failed"
+                        failed["error"] = str(data)
+                        self._queue_active_task = None
+                        self._hide_download_progress()
+                        self.log(self.tr("error_prefix", data))
+                        self._refresh_download_manager()
+                        self.status_error = True
+                        self._update_status()
+                        self._start_next_download()
                     else:
                         self.log(self.tr("error_prefix", data))
                         if was_connecting:
@@ -737,20 +758,6 @@ class FTPExplorerApp:
                 elif event == "update_error":
                     self._close_update_progress()
                     messagebox.showerror(self.tr("update_title"), str(data))
-                elif isinstance(data, DownloadCancelled):
-                    if self._queue_active_task is not None:
-                        self._queue_active_task["status"] = "cancelled"
-                        self._queue_active_task = None
-                        self._hide_download_progress()
-                        self._refresh_download_manager()
-                        self.status_error = False
-                        self.log(self.tr("download_cancelled"))
-                        self._start_next_download()
-                    else:
-                        self._hide_download_progress()
-                        self.status_error = False
-                        self.log(self.tr("download_cancelled"))
-                    self._update_status()
                 elif isinstance(data, FTPSUnavailable):
                     if self._queue_active_task is not None:
                         self._queue_active_task["status"] = "queued"
