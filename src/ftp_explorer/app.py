@@ -1414,9 +1414,13 @@ class FTPExplorerApp:
                            ("status", 95), ("actions", 150)):
             tree.heading(key, text=self.tr("queue_" + key))
             tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
-        tree.bind("<ButtonRelease-1>", self._handle_queue_action_click, add="+")
+        self._queue_action_buttons = {}
         scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
+        def on_tree_scroll(first, last):
+            scrollbar.set(first, last)
+            self.root.after_idle(self._render_queue_action_buttons)
+        tree.configure(yscrollcommand=on_tree_scroll)
+        tree.bind("<Configure>", lambda _event: self.root.after_idle(self._render_queue_action_buttons), add="+")
         tree.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
 
@@ -1458,6 +1462,7 @@ class FTPExplorerApp:
             self.download_progress = None
             self.download_pause_button = None
             self.download_cancel_button = None
+            self._queue_action_buttons = {}
 
     def _refresh_download_manager(self):
         count = sum(task["status"] in {"queued", "downloading", "paused", "canceling"} for task in self.download_queue)
@@ -1499,15 +1504,9 @@ class FTPExplorerApp:
                                        self._format_bytes(total), percent)
                 else:
                     progress = self._format_bytes(transferred)
-                action_text = {
-                    "queued": self.tr("cancel_download"),
-                    "downloading": self.tr("pause_download") + "   " + self.tr("cancel_download"),
-                    "paused": self.tr("resume_download") + "   " + self.tr("cancel_download"),
-                    "failed": self.tr("remove_task"),
-                }.get(task["status"], "")
                 values = (
                     task["filename"], task["destination"], progress,
-                    labels.get(task["status"], task["status"]), action_text,
+                    labels.get(task["status"], task["status"]), "",
                 )
                 if tree.exists(iid):
                     tree.item(iid, values=values)
@@ -1516,6 +1515,7 @@ class FTPExplorerApp:
             for iid in tree.get_children():
                 if iid not in visible_ids:
                     tree.delete(iid)
+            self._render_queue_action_buttons()
 
             active = self._queue_active_task
             progress_bar = self.download_progress
@@ -1557,6 +1557,78 @@ class FTPExplorerApp:
                         state="disabled" if active.get("cancel_event") and active["cancel_event"].is_set() else "normal",
                         text=self.tr("canceling_download" if active.get("cancel_event") and active["cancel_event"].is_set() else "cancel_download"),
                     )
+        except tk.TclError:
+            pass
+
+    def _render_queue_action_buttons(self):
+        """Place real theme buttons inside the visible action cells of the queue."""
+        tree = self._download_tree
+        if tree is None:
+            return
+        try:
+            if not tree.winfo_exists():
+                return
+            buttons = getattr(self, "_queue_action_buttons", None)
+            if buttons is None:
+                buttons = self._queue_action_buttons = {}
+            desired = {}
+            for task in self.download_queue:
+                status = task["status"]
+                task_id = task["id"]
+                if status in {"downloading", "paused"} and task is self._queue_active_task:
+                    desired[(task_id, "pause")] = (
+                        self.tr("resume_download" if status == "paused" else "pause_download"),
+                        "Accent.TButton", 0,
+                    )
+                    desired[(task_id, "cancel")] = (
+                        self.tr("cancel_download"), "Danger.TButton", 999,
+                    )
+                elif status == "queued":
+                    desired[(task_id, "cancel")] = (
+                        self.tr("cancel_download"), "Danger.TButton", 999,
+                    )
+                elif status == "failed":
+                    desired[(task_id, "remove")] = (
+                        self.tr("remove_task"), "Quiet.TButton", 999,
+                    )
+
+            for key, (label, style, action_x) in desired.items():
+                iid = str(key[0])
+                cell = tree.bbox(iid, "#5")
+                if not cell:
+                    continue
+                button = buttons.get(key)
+                if button is None:
+                    button = self.theme.create_button(
+                        tree, text=label, style=style,
+                        command=lambda task_id=key[0], x=action_x: self._act_on_download_task(task_id, x),
+                    )
+                    buttons[key] = button
+                elif button.label != label:
+                    button.configure(text=label)
+                button.configure(state="normal")
+                x, y, width, height = cell
+                button_width = button.winfo_reqwidth()
+                button_height = min(30, max(24, height - 8))
+                # Keep the action group right-aligned and centered in its row.
+                group_width = button_width
+                if key[1] == "pause":
+                    cancel = buttons.get((key[0], "cancel"))
+                    if cancel is not None:
+                        group_width += cancel.winfo_reqwidth() + 5
+                elif key[1] == "cancel" and (key[0], "pause") in desired:
+                    pause = buttons.get((key[0], "pause"))
+                    if pause is not None:
+                        group_width += pause.winfo_reqwidth() + 5
+                left = x + max(3, width - group_width - 5)
+                if key[1] == "cancel" and (key[0], "pause") in desired:
+                    pause = buttons.get((key[0], "pause"))
+                    left += pause.winfo_reqwidth() + 5 if pause is not None else 0
+                button.place(x=left, y=y + (height - button_height) // 2,
+                             width=button_width, height=button_height)
+            for key in list(buttons):
+                if key not in desired:
+                    buttons.pop(key).destroy()
         except tk.TclError:
             pass
 
