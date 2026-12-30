@@ -177,6 +177,41 @@ class FTPClientParsingTests(unittest.TestCase):
         self.assertTrue(any("RETR FAILED" in line for line in diagnostics))
         self.assertFalse(os.path.exists(destination))
 
+    def test_cancel_during_final_server_reply_removes_temp_before_commit(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        cancel = threading.Event()
+
+        def cancel_at_final_reply():
+            cancel.set()
+            return "226 Transfer complete"
+
+        ftp.voidresp.side_effect = cancel_at_final_reply
+        client.ftp = ftp
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with self.assertRaises(DownloadCancelled):
+                client.download_file("/", "download.bin", destination, cancel_event=cancel)
+            self.assertFalse(os.path.exists(destination))
+            self.assertEqual(os.listdir(folder), [])
+
+    def test_cancel_before_temp_creation_does_not_leave_any_file(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 10
+        client.ftp = ftp
+        cancel = threading.Event()
+        cancel.set()
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with self.assertRaises(DownloadCancelled):
+                client.download_file("/", "download.bin", destination, cancel_event=cancel)
+            self.assertEqual(os.listdir(folder), [])
+
     def test_download_data_inactivity_becomes_timeout(self):
         import socket
         client = FTPClient(FTPSettings("example.com", 21))

@@ -332,7 +332,11 @@ class FTPClient:
                 f"[DOWNLOAD] CWD FAILED after {time.monotonic() - phase_started:.3f}s; "
                 f"{type(exc).__name__}: {exc}"
             )
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled by user") from exc
             raise
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled("Download cancelled by user")
         try:
             total_size = int(total_size_hint) if total_size_hint not in (None, "") else None
         except (TypeError, ValueError):
@@ -352,6 +356,9 @@ class FTPClient:
                 f"[DOWNLOAD] SIZE unavailable after {time.monotonic() - size_started:.3f}s; "
                 f"{type(exc).__name__}: {exc}; using listing size={total_size!r}"
             )
+        # A cancellation during SIZE/CWD must not create a new partial file.
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled("Download cancelled by user")
         destination = os.path.abspath(destination)
         directory = os.path.dirname(destination) or os.curdir
         prefix = f".{os.path.basename(destination)}."
@@ -428,9 +435,16 @@ class FTPClient:
                     f"[DOWNLOAD] RETR completed in {time.monotonic() - transfer_started:.3f}s; "
                     f"received={transferred} bytes; final server reply={final_reply!r}"
                 )
+                # The server may finish its final reply after the user has
+                # already requested cancellation. Check before committing the
+                # temporary file to its final destination.
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled("Download cancelled by user")
                 output.flush()
                 os.fsync(output.fileno())
                 self._diagnostic(f"[DOWNLOAD] Temporary file flushed to disk: {temporary_path}")
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled by user")
             replace_started = time.monotonic()
             self._diagnostic(f"[DOWNLOAD] Commit: replacing {destination} with temporary file")
             try:
@@ -459,9 +473,25 @@ class FTPClient:
                 )
             raise
         except Exception as exc:
-            # Preserve the .part file on failures so antivirus interference, a
-            # server final-reply error, or a filesystem commit error is diagnosable
-            # and recoverable instead of silently deleting the received bytes.
+            # If cancellation raced with a socket/server/filesystem error, the
+            # explicit user cancellation takes precedence and its partial file
+            # must not be left behind.
+            if cancel_event is not None and cancel_event.is_set():
+                try:
+                    os.remove(temporary_path)
+                    self._diagnostic(
+                        f"[DOWNLOAD] Cancelled during failure; temporary file removed: {temporary_path}"
+                    )
+                except FileNotFoundError:
+                    pass
+                except OSError as cleanup_exc:
+                    self._diagnostic(
+                        f"[DOWNLOAD] Cancel cleanup failed for {temporary_path}; "
+                        f"{type(cleanup_exc).__name__}: {cleanup_exc}"
+                    )
+                raise DownloadCancelled("Download cancelled by user") from exc
+            # Preserve the .part file on genuine failures so antivirus
+            # interference or a filesystem commit error remains diagnosable.
             self._diagnostic(
                 f"[DOWNLOAD] FAILED; received={transferred} bytes; "
                 f"temporary file preserved at {temporary_path}; "
