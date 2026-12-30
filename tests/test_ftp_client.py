@@ -121,6 +121,59 @@ class FTPClientParsingTests(unittest.TestCase):
         self.assertEqual(progress[0], 0.0)
         self.assertEqual(progress[-1], 0.99)
 
+    def test_mlsd_unsupported_is_cached_for_the_session(self):
+        import ftplib
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.mlsd.side_effect = ftplib.error_perm("500 MLSD not understood")
+        ftp.retrlines.side_effect = lambda command, callback: callback(
+            "-rw-r--r-- 1 ftp ftp 12 Jan 02 2025 report.txt"
+        )
+        client.ftp = ftp
+
+        client.list_directory("/")
+        client.list_directory("/again")
+
+        ftp.mlsd.assert_called_once()
+        self.assertEqual(ftp.retrlines.call_count, 2)
+        self.assertTrue(client._mlsd_unsupported)
+
+    def test_mlsd_transient_error_is_not_cached(self):
+        import ftplib
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.mlsd.side_effect = ftplib.error_temp("421 temporarily unavailable")
+        ftp.retrlines.side_effect = lambda command, callback: callback(
+            "-rw-r--r-- 1 ftp ftp 12 Jan 02 2025 report.txt"
+        )
+        client.ftp = ftp
+
+        client.list_directory("/")
+        client.list_directory("/again")
+
+        self.assertEqual(ftp.mlsd.call_count, 2)
+        self.assertFalse(client._mlsd_unsupported)
+
+    def test_download_preserves_part_file_when_commit_fails(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        ftp.retrbinary.side_effect = lambda command, callback: callback(b"data")
+        client.ftp = ftp
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with patch("ftp_explorer.ftp_client.os.replace", side_effect=PermissionError("blocked by antivirus")):
+                with self.assertRaises(PermissionError):
+                    client.download_file("/", "download.bin", destination)
+            partials = [name for name in os.listdir(folder) if name.endswith(".part")]
+            self.assertEqual(len(partials), 1)
+            with open(os.path.join(folder, partials[0]), "rb") as saved:
+                self.assertEqual(saved.read(), b"data")
+            self.assertTrue(any("COMMIT FAILED" in line for line in diagnostics))
+            self.assertTrue(any("partial file preserved" in line for line in diagnostics))
+
     def test_download_reports_byte_progress(self):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()

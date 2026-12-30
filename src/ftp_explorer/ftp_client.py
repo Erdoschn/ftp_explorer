@@ -112,6 +112,8 @@ class FTPClient:
         self.secure = secure
         self.diagnostic_callback = diagnostic_callback
         self.ftp: ftplib.FTP | ftplib.FTP_TLS | None = None
+        # MLSD capability is cached only for this authenticated session.
+        self._mlsd_unsupported = False
 
     def _diagnostic(self, message: str) -> None:
         if self.diagnostic_callback is not None:
@@ -122,6 +124,8 @@ class FTPClient:
         def report(value):
             if progress_callback is not None:
                 progress_callback(value)
+        # A reconnect starts a new capability-detection session.
+        self._mlsd_unsupported = False
         if self.secure:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
@@ -238,42 +242,66 @@ class FTPClient:
             raise
         self._diagnostic(f"[FTP] CWD completed in {time.monotonic() - started:.3f}s; server reply: {reply}")
         report(0.18)
-        try:
-            # FTP servers do not expose the total entry count. Hold at this phase
-            # boundary while entries stream instead of inventing a percentage.
-            entries = []
-            listing_started = time.monotonic()
-            self._diagnostic("[FTP] Directory listing: trying MLSD")
-            for name, facts in ftp.mlsd():
-                if name in (".", ".."):
-                    continue
-                kind = facts.get("type", "unknown")
-                entries.append({
-                    "name": name,
-                    "type": "Folder" if kind == "dir" else "File" if kind == "file" else kind,
-                    "size": facts.get("size", ""),
-                    "modified": facts.get("modify", ""),
-                })
-            self._diagnostic(f"[FTP] MLSD completed in {time.monotonic() - listing_started:.3f}s; {len(entries)} entries")
-            report(0.99)
-            return entries
-        except ftplib.all_errors as mlsd_error:
-            mlsd_error_text = str(mlsd_error)
-            self._diagnostic(f"[FTP] MLSD failed after {time.monotonic() - listing_started:.3f}s; {type(mlsd_error).__name__}: {mlsd_error}; trying LIST fallback")
+        mlsd_error_text = None
+        if self._mlsd_unsupported:
+            self._diagnostic("[FTP] MLSD is unsupported for this session; skipping MLSD and using LIST")
+        else:
+            try:
+                # FTP servers do not expose the total entry count. Hold at this phase
+                # boundary while entries stream instead of inventing a percentage.
+                entries = []
+                listing_started = time.monotonic()
+                self._diagnostic("[FTP] Directory listing: trying MLSD")
+                for name, facts in ftp.mlsd():
+                    if name in (".", ".."):
+                        continue
+                    kind = facts.get("type", "unknown")
+                    entries.append({
+                        "name": name,
+                        "type": "Folder" if kind == "dir" else "File" if kind == "file" else kind,
+                        "size": facts.get("size", ""),
+                        "modified": facts.get("modify", ""),
+                    })
+                self._diagnostic(f"[FTP] MLSD completed in {time.monotonic() - listing_started:.3f}s; {len(entries)} entries")
+                report(0.99)
+                return entries
+            except ftplib.all_errors as mlsd_error:
+                mlsd_error_text = str(mlsd_error)
+                # Cache only explicit command-not-understood / unsupported replies.
+                # Transient network, permission, and data-channel errors are retried
+                # on the next directory request rather than poisoning the session.
+                reply_code = str(mlsd_error)[:3]
+                if isinstance(mlsd_error, ftplib.error_perm) and reply_code in {"500", "501", "502", "504"}:
+                    self._mlsd_unsupported = True
+                    self._diagnostic(
+                        f"[FTP] MLSD unsupported by server (reply {reply_code}); "
+                        "using LIST for the remainder of this session"
+                    )
+                else:
+                    self._diagnostic(
+                        f"[FTP] MLSD failed after {time.monotonic() - listing_started:.3f}s; "
+                        f"{type(mlsd_error).__name__}: {mlsd_error}; trying LIST fallback"
+                    )
 
         lines: list[str] = []
         try:
-            # MLSD fallback stays in the same listing interval; never restart.
+            # Once MLSD is rejected, stay on LIST for this authenticated session.
             list_started = time.monotonic()
             ftp.retrlines("LIST", lines.append)
-            self._diagnostic(f"[FTP] LIST completed in {time.monotonic() - list_started:.3f}s; {len(lines)} raw rows")
+            parsed = [entry for line in lines if (entry := parse_list_line(line)) is not None]
+            self._diagnostic(
+                f"[FTP] LIST completed in {time.monotonic() - list_started:.3f}s; "
+                f"{len(lines)} raw rows, {len(parsed)} parsed entries"
+            )
             report(0.99)
+            return parsed
         except ftplib.all_errors as list_error:
             self._diagnostic(f"[FTP] LIST fallback failed; {type(list_error).__name__}: {list_error}")
-            raise RuntimeError(
-                f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"
-            ) from list_error
-        return [entry for line in lines if (entry := parse_list_line(line)) is not None]
+            if mlsd_error_text is not None:
+                raise RuntimeError(
+                    f"Directory listing failed. MLSD: {mlsd_error_text}; LIST: {list_error}"
+                ) from list_error
+            raise
 
     def download_file(
         self, remote_directory: str, filename: str, destination: str,
@@ -291,24 +319,49 @@ class FTPClient:
         if any(char in filename for char in ("\\r", "\\n", "\\x00")):
             raise ValueError("Remote filename contains unsupported control characters")
         self._validate_command_argument(remote_directory, "Remote path")
-        ftp.cwd(remote_directory)
+        phase_started = time.monotonic()
+        self._diagnostic(f"[DOWNLOAD] CWD {remote_directory}: started")
+        try:
+            reply = ftp.cwd(remote_directory)
+            self._diagnostic(
+                f"[DOWNLOAD] CWD completed in {time.monotonic() - phase_started:.3f}s; "
+                f"server reply: {reply}"
+            )
+        except Exception as exc:
+            self._diagnostic(
+                f"[DOWNLOAD] CWD FAILED after {time.monotonic() - phase_started:.3f}s; "
+                f"{type(exc).__name__}: {exc}"
+            )
+            raise
         try:
             total_size = int(total_size_hint) if total_size_hint not in (None, "") else None
         except (TypeError, ValueError):
             total_size = None
+        size_started = time.monotonic()
         try:
             reported_size = ftp.size(filename)
             if reported_size is not None:
                 total_size = int(reported_size)
-        except ftplib.all_errors:
-            # SIZE is optional on some FTP servers; retain the size from MLSD if available.
-            pass
+            self._diagnostic(
+                f"[DOWNLOAD] SIZE completed in {time.monotonic() - size_started:.3f}s; "
+                f"reported size={reported_size!r}; progress total={total_size!r}"
+            )
+        except ftplib.all_errors as exc:
+            # SIZE is optional on some servers; retain the size from MLSD if available.
+            self._diagnostic(
+                f"[DOWNLOAD] SIZE unavailable after {time.monotonic() - size_started:.3f}s; "
+                f"{type(exc).__name__}: {exc}; using listing size={total_size!r}"
+            )
         destination = os.path.abspath(destination)
         directory = os.path.dirname(destination) or os.curdir
         prefix = f".{os.path.basename(destination)}."
         fd, temporary_path = tempfile.mkstemp(prefix=prefix, suffix=".part", dir=directory)
         os.close(fd)
         transferred = 0
+        self._diagnostic(
+            f"[DOWNLOAD] Temporary file created: {temporary_path}; destination={destination}; "
+            f"expected bytes={total_size!r}"
+        )
         try:
             with open(temporary_path, "wb") as output:
                 def write_block(block):
@@ -324,14 +377,57 @@ class FTPClient:
                     transferred += len(block)
                     if progress_callback:
                         progress_callback(transferred, total_size)
-                ftp.retrbinary("RETR " + filename, write_block)
-            os.replace(temporary_path, destination)
+                transfer_started = time.monotonic()
+                self._diagnostic(f"[DOWNLOAD] RETR {filename}: started")
+                try:
+                    final_reply = ftp.retrbinary("RETR " + filename, write_block)
+                except Exception as exc:
+                    self._diagnostic(
+                        f"[DOWNLOAD] RETR FAILED after {time.monotonic() - transfer_started:.3f}s; "
+                        f"received={transferred} bytes; {type(exc).__name__}: {exc}"
+                    )
+                    raise
+                self._diagnostic(
+                    f"[DOWNLOAD] RETR completed in {time.monotonic() - transfer_started:.3f}s; "
+                    f"received={transferred} bytes; final server reply={final_reply!r}"
+                )
+                output.flush()
+                os.fsync(output.fileno())
+                self._diagnostic(f"[DOWNLOAD] Temporary file flushed to disk: {temporary_path}")
+            replace_started = time.monotonic()
+            self._diagnostic(f"[DOWNLOAD] Commit: replacing {destination} with temporary file")
+            try:
+                os.replace(temporary_path, destination)
+            except OSError as exc:
+                self._diagnostic(
+                    f"[DOWNLOAD] COMMIT FAILED after {time.monotonic() - replace_started:.3f}s; "
+                    f"{type(exc).__name__}: {exc}; partial file preserved at {temporary_path}"
+                )
+                raise
+            self._diagnostic(
+                f"[DOWNLOAD] COMMIT completed in {time.monotonic() - replace_started:.3f}s; "
+                f"final file={destination}; bytes={transferred}"
+            )
             if progress_callback:
                 progress_callback(transferred, total_size if total_size is not None else transferred)
             return destination
-        except Exception:
+        except DownloadCancelled:
             try:
                 os.remove(temporary_path)
-            except OSError:
-                pass
+                self._diagnostic(f"[DOWNLOAD] Cancelled; temporary file removed: {temporary_path}")
+            except OSError as exc:
+                self._diagnostic(
+                    f"[DOWNLOAD] Cancel cleanup failed for {temporary_path}; "
+                    f"{type(exc).__name__}: {exc}"
+                )
+            raise
+        except Exception as exc:
+            # Preserve the .part file on failures so antivirus interference, a
+            # server final-reply error, or a filesystem commit error is diagnosable
+            # and recoverable instead of silently deleting the received bytes.
+            self._diagnostic(
+                f"[DOWNLOAD] FAILED; received={transferred} bytes; "
+                f"temporary file preserved at {temporary_path}; "
+                f"{type(exc).__name__}: {exc}"
+            )
             raise
