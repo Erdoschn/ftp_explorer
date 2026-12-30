@@ -193,7 +193,10 @@ class FTPClientParsingTests(unittest.TestCase):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
         ftp.size.return_value = 4
-        ftp.retrbinary.side_effect = lambda command, callback: callback(b"data")
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
         client.ftp = ftp
         diagnostics = []
         client.diagnostic_callback = diagnostics.append
@@ -213,9 +216,10 @@ class FTPClientParsingTests(unittest.TestCase):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
         ftp.size.return_value = 10
-        ftp.retrbinary.side_effect = lambda command, callback: (
-            callback(b"1234"), callback(b"567890")
-        )
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"1234", b"567890", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
         client.ftp = ftp
         progress = []
         with tempfile.TemporaryDirectory() as folder:
@@ -233,7 +237,9 @@ class FTPClientParsingTests(unittest.TestCase):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
         ftp.size.return_value = 10
-        ftp.retrbinary.side_effect = lambda command, callback: callback(b"partial")
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"partial"]
+        ftp.transfercmd.return_value = data_socket
         client.ftp = ftp
         cancel = threading.Event()
         cancel.set()
