@@ -59,6 +59,32 @@ class AppEventOwnershipTests(unittest.TestCase):
         app._update_status.assert_not_called()
         _showerror.assert_called_once()
 
+class ModifiedColumnInitialSortTests(unittest.TestCase):
+    """The first click on Modified sorts newest-first."""
+
+    def test_first_modified_click_uses_descending_timestamp_order(self):
+        app = FTPExplorerApp.__new__(FTPExplorerApp)
+        app.sort_column = None
+        app.sort_ascending = True
+        app.entries = [
+            {"name": "older.txt", "modified": "20240101000000"},
+            {"name": "newer.txt", "modified": "20250101000000"},
+        ]
+        app.tree = Mock()
+        app._render_entries = Mock()
+        app._update_sort_headings = Mock()
+        app.tr = lambda key, *args: key
+        app.log = Mock()
+
+        app.sort_by_column("modified")
+
+        self.assertFalse(app.sort_ascending)
+        self.assertEqual(
+            [item["name"] for item in app._render_entries.call_args.args[0]],
+            ["newer.txt", "older.txt"],
+        )
+
+
 class DeveloperLogVisibilityTests(unittest.TestCase):
     def test_log_panel_is_reserved_at_bottom(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)

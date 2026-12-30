@@ -1201,7 +1201,8 @@ class FTPExplorerApp:
             self.sort_ascending = not self.sort_ascending
         else:
             self.sort_column = column
-            self.sort_ascending = True
+            # Modified timestamps are most useful newest-first on first click.
+            self.sort_ascending = column != "modified"
         ordered = sort_entries_by(self.entries, column, ascending=self.sort_ascending)
         self._render_entries(ordered)
         self._update_sort_headings()
@@ -1403,31 +1404,23 @@ class FTPExplorerApp:
         dialog.geometry("900x440")
         dialog.minsize(700, 320)
         self._download_manager_dialog = dialog
+
+        # Pack the footer first so it always reserves space at the bottom.
+        actions = ttk.Frame(dialog, padding=(14, 0, 14, 14))
+        actions.pack(side="bottom", fill="x")
+        self.theme.create_button(actions, text=self.tr("remove_queued"), style="Quiet.TButton",
+                                 command=self._remove_queued_downloads).pack(side="left")
+        self.theme.create_button(actions, text=self.tr("clear_finished"), style="Quiet.TButton",
+                                 command=self._clear_finished_downloads).pack(side="left", padx=(8, 0))
+        self.theme.create_button(actions, text=self.tr("close"), style="Accent.TButton",
+                                 command=dialog.destroy).pack(side="right")
+
         outer = ttk.Frame(dialog, padding=14)
         outer.pack(fill="both", expand=True)
-        list_frame = ttk.Frame(outer)
-        list_frame.pack(fill="both", expand=True)
-        columns = ("name", "destination", "progress", "status", "actions")
-        tree = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="extended")
-        self._download_tree = tree
-        for key, width in (("name", 190), ("destination", 280), ("progress", 120),
-                           ("status", 95), ("actions", 150)):
-            tree.heading(key, text=self.tr("queue_" + key))
-            tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
-        self._queue_action_buttons = {}
-        scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
-        def on_tree_scroll(first, last):
-            scrollbar.set(first, last)
-            self.root.after_idle(self._render_queue_action_buttons)
-        tree.configure(yscrollcommand=on_tree_scroll)
-        tree.bind("<Configure>", lambda _event: self.root.after_idle(self._render_queue_action_buttons), add="+")
-        tree.pack(side="left", fill="both", expand=True)
-        scrollbar.pack(side="right", fill="y")
 
-        # Keep the live transfer bar and its controls with the queue, not the
-        # remote file browser. The table above remains visible for all tasks.
+        # Reserve the progress/control strip before allowing the table to expand.
         progress_panel = ttk.Frame(outer, padding=(0, 12, 0, 8))
-        progress_panel.pack(fill="x")
+        progress_panel.pack(side="bottom", fill="x")
         self.progress_label = ttk.Label(progress_panel, text=self.tr("download_starting"), style="Muted.TLabel")
         self.progress_label.pack(side="left", padx=(0, 10))
         self.download_progress = ttk.Progressbar(progress_panel, mode="determinate", maximum=100)
@@ -1442,14 +1435,27 @@ class FTPExplorerApp:
             command=self._toggle_download_pause,
         )
         self.download_pause_button.pack(side="right", padx=(8, 0))
-        actions = ttk.Frame(dialog, padding=(14, 0, 14, 14))
-        actions.pack(fill="x")
-        self.theme.create_button(actions, text=self.tr("remove_queued"), style="Quiet.TButton",
-                                 command=self._remove_queued_downloads).pack(side="left")
-        self.theme.create_button(actions, text=self.tr("clear_finished"), style="Quiet.TButton",
-                                 command=self._clear_finished_downloads).pack(side="left", padx=(8, 0))
-        self.theme.create_button(actions, text=self.tr("close"), style="Accent.TButton",
-                                 command=dialog.destroy).pack(side="right")
+
+        list_frame = ttk.Frame(outer)
+        list_frame.pack(fill="both", expand=True)
+        columns = ("name", "destination", "progress", "status", "actions")
+        tree = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="extended")
+        self._download_tree = tree
+        for key, width in (("name", 190), ("destination", 280), ("progress", 120),
+                           ("status", 95), ("actions", 150)):
+            tree.heading(key, text=self.tr("queue_" + key))
+            tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
+        self._queue_action_buttons = {}
+        scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
+
+        def on_tree_scroll(first, last):
+            scrollbar.set(first, last)
+            self.root.after_idle(self._render_queue_action_buttons)
+
+        tree.configure(yscrollcommand=on_tree_scroll)
+        tree.bind("<Configure>", lambda _event: self.root.after_idle(self._render_queue_action_buttons), add="+")
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
         dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
         dialog.bind("<Destroy>", lambda event: self._on_download_manager_destroy(event, dialog))
         self._refresh_download_manager()

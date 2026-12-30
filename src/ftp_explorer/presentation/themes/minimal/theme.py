@@ -72,11 +72,15 @@ class _CanvasButton(tk.Canvas):
     def configure(self, cnf=None, **kwargs):
         if "text" in kwargs:
             self.label = kwargs.pop("text")
-            self.configure(width=self.font.measure(self.label) + 28)
+            kwargs.setdefault("width", self.font.measure(self.label) + 28)
         if "state" in kwargs:
             self.disabled = kwargs.pop("state") == "disabled"
-            self.configure(cursor="arrow" if self.disabled else "hand2")
-        return super().configure(cnf, **kwargs)
+            kwargs.setdefault("cursor", "arrow" if self.disabled else "hand2")
+        result = super().configure(cnf, **kwargs)
+        # Canvas items do not repaint when only their text changes and the
+        # requested widget width stays the same (for example, 41% -> 42%).
+        self._draw()
+        return result
 
     config = configure
 
