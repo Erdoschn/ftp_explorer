@@ -158,19 +158,21 @@ class FTPClientParsingTests(unittest.TestCase):
         client = FTPClient(FTPSettings("example.com", 21))
         ftp = Mock()
         data_socket = Mock()
-        data_socket.recv.side_effect = [__import__("socket").timeout(), b""]
+        cancel = threading.Event()
+        def interrupt_receive(_size):
+            cancel.set()
+            raise __import__("socket").timeout()
+        data_socket.recv.side_effect = interrupt_receive
         ftp.transfercmd.return_value = data_socket
         ftp.voidresp.return_value = "226 Transfer complete"
         client.ftp = ftp
-        cancel = threading.Event()
         diagnostics = []
         client.diagnostic_callback = diagnostics.append
         with tempfile.TemporaryDirectory() as folder:
             destination = os.path.join(folder, "download.bin")
-            with patch("ftp_explorer.ftp_client.time.sleep", side_effect=lambda _: cancel.set()):
-                # The socket timeout allows the next cancellation poll to run.
-                with self.assertRaises(DownloadCancelled):
-                    client.download_file("/", "download.bin", destination, cancel_event=cancel)
+            # The mocked receive sets cancellation while simulating an idle socket.
+            with self.assertRaises(DownloadCancelled):
+                client.download_file("/", "download.bin", destination, cancel_event=cancel)
         self.assertTrue(any("RETR FAILED" in line for line in diagnostics))
         self.assertFalse(os.path.exists(destination))
 
