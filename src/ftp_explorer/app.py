@@ -1592,40 +1592,38 @@ class FTPExplorerApp:
                         self.tr("remove_task"), "Quiet.TButton", 999,
                     )
 
-            for key, (label, style, action_x) in desired.items():
-                iid = str(key[0])
-                cell = tree.bbox(iid, "#5")
-                if not cell:
-                    continue
+            for key, (label, style, _action_x) in desired.items():
                 button = buttons.get(key)
                 if button is None:
                     button = self.theme.create_button(
                         tree, text=label, style=style,
-                        command=lambda task_id=key[0], x=action_x: self._act_on_download_task(task_id, x),
+                        command=lambda task_id=key[0], x=_action_x: self._act_on_download_task(task_id, x),
                     )
                     buttons[key] = button
                 elif button.label != label:
                     button.configure(text=label)
                 button.configure(state="normal")
+
+            task_ids = {key[0] for key in desired}
+            for task_id in task_ids:
+                cell = tree.bbox(str(task_id), "#5")
+                if not cell:
+                    for key in [key for key in buttons if key[0] == task_id]:
+                        buttons[key].place_forget()
+                    continue
                 x, y, width, height = cell
-                button_width = button.winfo_reqwidth()
+                keys = [key for key in desired if key[0] == task_id]
+                total_width = sum(buttons[key].winfo_reqwidth() for key in keys)
+                total_width += 5 * max(0, len(keys) - 1)
+                cursor = x + max(3, width - total_width - 5)
                 button_height = min(30, max(24, height - 8))
-                # Keep the action group right-aligned and centered in its row.
-                group_width = button_width
-                if key[1] == "pause":
-                    cancel = buttons.get((key[0], "cancel"))
-                    if cancel is not None:
-                        group_width += cancel.winfo_reqwidth() + 5
-                elif key[1] == "cancel" and (key[0], "pause") in desired:
-                    pause = buttons.get((key[0], "pause"))
-                    if pause is not None:
-                        group_width += pause.winfo_reqwidth() + 5
-                left = x + max(3, width - group_width - 5)
-                if key[1] == "cancel" and (key[0], "pause") in desired:
-                    pause = buttons.get((key[0], "pause"))
-                    left += pause.winfo_reqwidth() + 5 if pause is not None else 0
-                button.place(x=left, y=y + (height - button_height) // 2,
-                             width=button_width, height=button_height)
+                for key in keys:
+                    button = buttons[key]
+                    button_width = button.winfo_reqwidth()
+                    button.place(x=cursor, y=y + (height - button_height) // 2,
+                                 width=button_width, height=button_height)
+                    cursor += button_width + 5
+
             for key in list(buttons):
                 if key not in desired:
                     buttons.pop(key).destroy()

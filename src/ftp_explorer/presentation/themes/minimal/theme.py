@@ -42,7 +42,7 @@ class _CanvasButton(tk.Canvas):
         self.palette = palette
         self.label = text
         self.command = command
-        self.variant = "accent" if style == "Accent.TButton" else "quiet"
+        self.variant = "accent" if style == "Accent.TButton" else ("danger" if style == "Danger.TButton" else "quiet")
         self.icon_only = icon_only
         self.tooltip = tooltip
         self.disabled = False
@@ -115,12 +115,15 @@ class _CanvasButton(tk.Canvas):
         elif self.variant == "accent":
             fill=self.palette["accent_pressed"] if self.pressed else (self.palette["accent_hover"] if self.hovered else self.palette["accent"])
             foreground="#FFFFFF"
+        elif self.variant == "danger":
+            fill="#EAC6BF" if self.pressed else ("#F1D7D1" if self.hovered else "#F8E8E5")
+            foreground=self.palette["danger"]
         else:
             fill=self.palette["surface_muted"] if self.hovered or self.pressed else self.palette["surface"]
             foreground=self.palette["text"]
         # Draw the border on the same rounded path as the fill; a rectangular
         # outline would leave sharp corners around an otherwise rounded button.
-        outline = self.palette["border"] if self.icon_only or self.variant == "quiet" else ""
+        outline = self.palette["border"] if self.icon_only or self.variant in {"quiet", "danger"} else ""
         self._shape(1, 1, w - 1, h - 1, _corner_radius(w - 2, h - 2), fill, outline)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
