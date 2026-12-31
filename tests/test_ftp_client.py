@@ -442,8 +442,17 @@ class FTPClientParsingTests(unittest.TestCase):
             destination = os.path.join(folder, "download.bin")
             with open(destination, "wb") as existing:
                 existing.write(b"old")
+            real_replace = os.replace
+            attempts = {"count": 0}
+
+            def replace_after_transient_lock(source, target):
+                if attempts["count"] == 0:
+                    attempts["count"] += 1
+                    raise permission_error
+                return real_replace(source, target)
+
             with patch("ftp_explorer.ftp_client.os.replace",
-                       side_effect=[permission_error, None]) as replace:
+                       side_effect=replace_after_transient_lock) as replace:
                 result = client.download_file("/", "download.bin", destination)
 
             self.assertEqual(result, destination)
@@ -508,7 +517,7 @@ class FTPClientParsingTests(unittest.TestCase):
 
             with open(destination, "rb") as existing:
                 self.assertEqual(existing.read(), b"old-valid-file")
-            self.assertEqual(os.listdir(folder), [])
+            self.assertEqual(os.listdir(folder), ["download.bin"])
 
     def test_post_commit_progress_callback_failure_does_not_fail_download(self):
         client = FTPClient(FTPSettings("example.com", 21))
