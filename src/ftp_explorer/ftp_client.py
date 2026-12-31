@@ -16,6 +16,11 @@ from dataclasses import dataclass, field
 from urllib.parse import unquote, urlsplit
 
 
+# The server may take longer to finalize a large RETR after the data socket closes.
+# Keep this independent from the data-channel inactivity timeout and normal commands.
+FINAL_REPLY_TIMEOUT = 300
+
+
 class FTPSUnavailable(RuntimeError):
     """Server explicitly rejected AUTH TLS; safe to offer a user-confirmed fallback."""
 
@@ -513,16 +518,27 @@ class FTPClient:
                         f"temporary file={temporary_path}; bytes={transferred}"
                     )
                     final_reply_started = time.monotonic()
+                    control_socket = getattr(ftp, "sock", None)
+                    previous_control_timeout = None
                     self._diagnostic(
                         f"[DOWNLOAD] Final FTP response: waiting for server reply "
-                        f"(control socket timeout={self.timeout}s)"
+                        f"(control socket timeout={FINAL_REPLY_TIMEOUT}s; "
+                        f"normal socket timeout={self.timeout}s)"
                     )
                     try:
+                        # Temporarily extend only the control-socket read timeout for
+                        # the server's post-RETR completion reply. Data-channel
+                        # inactivity detection and ordinary FTP commands keep their
+                        # existing timeout. Restore the previous value after success.
+                        if control_socket is not None:
+                            previous_control_timeout = control_socket.gettimeout()
+                            control_socket.settimeout(FINAL_REPLY_TIMEOUT)
                         final_reply = ftp.voidresp()
                     except Exception as exc:
                         elapsed = time.monotonic() - final_reply_started
                         self._diagnostic(
                             f"[DOWNLOAD] Final FTP response FAILED after {elapsed:.3f}s; "
+                            f"configured wait limit={FINAL_REPLY_TIMEOUT}s; "
                             f"data channel had ended; received={transferred} bytes; "
                             f"{type(exc).__name__}: {exc}"
                         )
@@ -543,6 +559,22 @@ class FTPClient:
                             f"({type(exc).__name__}: {exc}). The temporary file is preserved "
                             f"at {temporary_path}; verify its contents before using it."
                         ) from exc
+                    if control_socket is not None and getattr(ftp, "sock", None) is control_socket:
+                        try:
+                            control_socket.settimeout(previous_control_timeout)
+                        except Exception as exc:
+                            # The transfer is confirmed, so a timeout-restore failure
+                            # must not discard valid file data. Retire the session.
+                            self._diagnostic(
+                                f"[DOWNLOAD] Could not restore control socket timeout; "
+                                f"closing FTP session: {type(exc).__name__}: {exc}"
+                            )
+                            try:
+                                ftp.close()
+                            except Exception:
+                                pass
+                            if self.ftp is ftp:
+                                self.ftp = None
                     self._diagnostic(
                         f"[DOWNLOAD] Final FTP response received in "
                         f"{time.monotonic() - final_reply_started:.3f}s; reply={final_reply!r}"
