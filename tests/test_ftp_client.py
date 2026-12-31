@@ -307,8 +307,8 @@ class FTPClientParsingTests(unittest.TestCase):
 
         ftp.voidcmd.assert_called_once_with("TYPE I")
         calls = [call[0] for call in ftp.method_calls]
-        self.assertLess(calls.index(("voidcmd", ("TYPE I",))), calls.index(("size", ("binary.dat",))))
-        self.assertLess(calls.index(("size", ("binary.dat",))), calls.index(("transfercmd", ("RETR binary.dat",))))
+        self.assertLess(calls.index("voidcmd"), calls.index("size"))
+        self.assertLess(calls.index("size"), calls.index("transfercmd"))
 
     def test_download_size_mismatch_preserves_part_and_never_replaces_destination(self):
         client = FTPClient(FTPSettings("example.com", 21))
