@@ -322,7 +322,7 @@ class FTPClient:
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelled("Download cancelled before file commit")
             try:
-                self._replace_with_retry(temporary_path, destination, cancel_event)
+                os.replace(temporary_path, destination)
                 return
             except OSError as exc:
                 retryable = (
@@ -531,7 +531,7 @@ class FTPClient:
             replace_started = time.monotonic()
             self._diagnostic(f"[DOWNLOAD] Commit: replacing {destination} with temporary file")
             try:
-                os.replace(temporary_path, destination)
+                self._replace_with_retry(temporary_path, destination, cancel_event)
             except OSError as exc:
                 self._diagnostic(
                     f"[DOWNLOAD] COMMIT FAILED after {time.monotonic() - replace_started:.3f}s; "
