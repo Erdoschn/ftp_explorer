@@ -283,6 +283,35 @@ class FTPClientParsingTests(unittest.TestCase):
         self.assertTrue(any("Data payload flushed to disk before final reply" in line for line in diagnostics))
         self.assertTrue(any("Final FTP response FAILED" in line for line in diagnostics))
 
+    # 最终响应等待使用独立的 300 秒控制 socket timeout，成功后恢复普通命令的原始 timeout。
+    def test_final_reply_uses_300_second_timeout_then_restores_control_socket_timeout(self):
+        from unittest.mock import call
+
+        client = FTPClient(FTPSettings("example.com", 21), timeout=20)
+        ftp = Mock()
+        ftp.size.return_value = 4
+        control_socket = Mock()
+        control_socket.gettimeout.return_value = 20
+        ftp.sock = control_socket
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            client.download_file("/", "download.bin", destination)
+
+        self.assertEqual(
+            control_socket.settimeout.call_args_list,
+            [call(300), call(20)],
+        )
+        self.assertTrue(any("control socket timeout=300s" in line for line in diagnostics))
+        self.assertEqual(client.ftp, ftp)
+
     # 最终响应正常时，确认新增阶段日志不会改变原有成功提交行为。
     def test_final_reply_success_is_logged_separately_from_data_eof(self):
         client = FTPClient(FTPSettings("example.com", 21))

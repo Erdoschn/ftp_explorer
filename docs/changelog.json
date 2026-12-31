@@ -1,6 +1,14 @@
 {
   "releases": [
     {
+      "version": "0.3.24",
+      "title": "FTP 最终完成响应等待时间调整",
+      "changes": [
+        "将 RETR 数据通道结束后的 FTP 最终完成响应等待上限独立调整为 300 秒；成功后恢复普通控制连接操作的原始 socket timeout。",
+        "保持数据通道 20 秒 inactivity timeout 不变，并增加控制 socket timeout 临时调整与恢复的回归测试。"
+      ]
+    },
+    {
       "version": "0.3.19",
       "title": "下载取消清理边界修复",
       "changes": [
