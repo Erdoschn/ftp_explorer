@@ -11,7 +11,10 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from .ftp_client import FTPClient, DownloadCancelled, FTPSUnavailable, parse_ftp_url
+from .ftp_client import (
+    FTPClient, DownloadCancelled, DownloadFinalReplyError, DownloadIntegrityError,
+    FTPSUnavailable, parse_ftp_url,
+)
 from .i18n import translate
 from .sorting import sort_entries_by
 from .update_checker import (
@@ -761,6 +764,7 @@ class FTPExplorerApp:
                         failed = self._queue_active_task
                         failed["status"] = "failed"
                         failed["error"] = str(data)
+                        failed["status_detail"] = self._download_error_status_key(data)
                         self._queue_active_task = None
                         self._hide_download_progress()
                         self.log(self.tr("error_prefix", data))
@@ -1492,8 +1496,9 @@ class FTPExplorerApp:
         dialog = tk.Toplevel(self.root)
         dialog.title(self.tr("download_manager"))
         dialog.transient(self.root)
-        dialog.geometry("900x440")
-        dialog.minsize(700, 320)
+        # Reserve enough width for the row controls and enough height for their hit targets.
+        dialog.geometry("1040x520")
+        dialog.minsize(820, 360)
         self._download_manager_dialog = dialog
 
         # Pack the footer first so it always reserves space at the bottom.
@@ -1530,12 +1535,21 @@ class FTPExplorerApp:
         list_frame = ttk.Frame(outer)
         list_frame.pack(fill="both", expand=True)
         columns = ("name", "destination", "progress", "status", "actions")
-        tree = ttk.Treeview(list_frame, columns=columns, show="headings", selectmode="extended")
+        # Keep the taller row geometry local to this dialog; the remote-file table
+        # retains its existing compact spacing.
+        ttk.Style(dialog).configure("Download.Treeview", rowheight=54)
+        tree = ttk.Treeview(
+            list_frame, columns=columns, show="headings", selectmode="extended",
+            style="Download.Treeview",
+        )
         self._download_tree = tree
-        for key, width in (("name", 190), ("destination", 280), ("progress", 120),
-                           ("status", 95), ("actions", 150)):
+        for key, width in (("name", 190), ("destination", 280), ("progress", 130),
+                           ("status", 110), ("actions", 190)):
             tree.heading(key, text=self.tr("queue_" + key))
-            tree.column(key, width=width, anchor="w", stretch=key in {"name", "destination"})
+            tree.column(
+                key, width=width, minwidth=width if key == "actions" else 80,
+                anchor="w", stretch=key in {"name", "destination"},
+            )
         self._queue_action_buttons = {}
         scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
 
@@ -1562,6 +1576,33 @@ class FTPExplorerApp:
             self.download_pause_button = None
             self.download_cancel_button = None
             self._queue_action_buttons = {}
+
+    @staticmethod
+    def _download_error_status_key(error):
+        """Map a transfer exception to a short, actionable queue status."""
+        if isinstance(error, DownloadIntegrityError):
+            return "queue_error_integrity"
+        if isinstance(error, DownloadFinalReplyError):
+            message = str(error).lower()
+            return "queue_error_reply_timeout" if "timeout" in message else "queue_error_reply"
+        if isinstance(error, TimeoutError):
+            return "queue_error_timeout"
+
+        message = str(error).lower()
+        if isinstance(error, PermissionError) or getattr(error, "errno", None) in {13, 28, 112}:
+            return "queue_error_save"
+        if any(code in message for code in ("530 ", "550 ", "553 ")):
+            return "queue_error_server"
+        if isinstance(error, (ConnectionError, EOFError)) or any(
+            phrase in message for phrase in (
+                "connection reset", "connection aborted", "connection refused",
+                "broken pipe", "not connected", "unexpected eof",
+            )
+        ):
+            return "queue_error_connection"
+        if isinstance(error, ValueError):
+            return "queue_error_invalid"
+        return "queue_error_generic"
 
     # 职责说明：根据下载队列当前状态刷新管理窗口。
     def _refresh_download_manager(self):
@@ -1604,9 +1645,14 @@ class FTPExplorerApp:
                                        self._format_bytes(total), percent)
                 else:
                     progress = self._format_bytes(transferred)
+                status_label = (
+                    self.tr(task.get("status_detail", "queue_status_failed"))
+                    if task["status"] == "failed"
+                    else labels.get(task["status"], task["status"])
+                )
                 values = (
                     task["filename"], task["destination"], progress,
-                    labels.get(task["status"], task["status"]), "",
+                    status_label, "",
                 )
                 if tree.exists(iid):
                     tree.item(iid, values=values)
@@ -1717,7 +1763,7 @@ class FTPExplorerApp:
                 total_width = sum(buttons[key].winfo_reqwidth() for key in keys)
                 total_width += 5 * max(0, len(keys) - 1)
                 cursor = x + max(3, width - total_width - 5)
-                button_height = min(30, max(24, height - 8))
+                button_height = min(34, max(28, height - 10))
                 for key in keys:
                     button = buttons[key]
                     button_width = button.winfo_reqwidth()
