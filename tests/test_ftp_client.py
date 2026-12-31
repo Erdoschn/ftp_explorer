@@ -422,3 +422,127 @@ class FTPClientParsingTests(unittest.TestCase):
             partials = [name for name in os.listdir(folder) if name.endswith(".part")]
             self.assertEqual(len(partials), 1)
             self.assertEqual(os.path.getsize(os.path.join(folder, partials[0])), 2 * 1024 * 1024)
+
+    
+    def test_commit_retries_transient_windows_file_lock(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+        permission_error = PermissionError("file is temporarily locked")
+        permission_error.winerror = 32
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"old")
+            real_replace = os.replace
+            attempts = {"count": 0}
+
+            def replace_after_transient_lock(source, target):
+                if attempts["count"] == 0:
+                    attempts["count"] += 1
+                    raise permission_error
+                return real_replace(source, target)
+
+            with patch("ftp_explorer.ftp_client.os.replace",
+                       side_effect=replace_after_transient_lock) as replace:
+                result = client.download_file("/", "download.bin", destination)
+
+            self.assertEqual(result, destination)
+            self.assertEqual(replace.call_count, 2)
+            with open(destination, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"data")
+            self.assertFalse(any(name.endswith(".part") for name in os.listdir(folder)))
+        self.assertTrue(any("retry 1/5" in line for line in diagnostics))
+
+    def test_commit_failure_preserves_old_destination_and_complete_temp_file(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        permission_error = PermissionError("file remains locked")
+        permission_error.winerror = 32
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"old-valid-file")
+            with patch("ftp_explorer.ftp_client.os.replace", side_effect=permission_error):
+                with patch("ftp_explorer.ftp_client.time.sleep"):
+                    with self.assertRaises(PermissionError):
+                        client.download_file("/", "download.bin", destination)
+
+            with open(destination, "rb") as existing:
+                self.assertEqual(existing.read(), b"old-valid-file")
+            partials = [name for name in os.listdir(folder) if name.endswith(".part")]
+            self.assertEqual(len(partials), 1)
+            with open(os.path.join(folder, partials[0]), "rb") as partial:
+                self.assertEqual(partial.read(), b"data")
+
+    def test_cancel_during_commit_retry_removes_temp_without_touching_destination(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        cancel = threading.Event()
+        permission_error = PermissionError("file is temporarily locked")
+        permission_error.winerror = 32
+
+        def block_commit(_source, _destination):
+            cancel.set()
+            raise permission_error
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"old-valid-file")
+            with patch("ftp_explorer.ftp_client.os.replace", side_effect=block_commit):
+                with self.assertRaises(DownloadCancelled):
+                    client.download_file("/", "download.bin", destination, cancel_event=cancel)
+
+            with open(destination, "rb") as existing:
+                self.assertEqual(existing.read(), b"old-valid-file")
+            self.assertEqual(os.listdir(folder), ["download.bin"])
+
+    def test_post_commit_progress_callback_failure_does_not_fail_download(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        calls = []
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+
+        def report_progress(transferred, total):
+            calls.append((transferred, total))
+            if len(calls) == 2:
+                raise RuntimeError("UI event queue unavailable")
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            result = client.download_file(
+                "/", "download.bin", destination, progress_callback=report_progress,
+            )
+            self.assertEqual(result, destination)
+            with open(destination, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"data")
+        self.assertTrue(any("remains committed" in line for line in diagnostics))

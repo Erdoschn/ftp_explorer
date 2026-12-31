@@ -307,6 +307,41 @@ class FTPClient:
                 ) from list_error
             raise
 
+    def _replace_with_retry(
+        self, temporary_path: str, destination: str,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
+        """Atomically commit a completed download, retrying transient Windows locks.
+
+        Windows antivirus scanners and other processes can briefly hold either
+        path open. Retry only sharing/access failures, with a bounded delay;
+        never delete or move the previous destination as a workaround.
+        """
+        retry_delays = (0.25, 0.5, 1.0, 2.0, 2.0)
+        for attempt in range(len(retry_delays) + 1):
+            if cancel_event is not None and cancel_event.is_set():
+                raise DownloadCancelled("Download cancelled before file commit")
+            try:
+                os.replace(temporary_path, destination)
+                return
+            except OSError as exc:
+                retryable = (
+                    isinstance(exc, PermissionError)
+                    or getattr(exc, "winerror", None) in {5, 32, 33}
+                )
+                if not retryable or attempt >= len(retry_delays):
+                    raise
+                delay = retry_delays[attempt]
+                self._diagnostic(
+                    f"[DOWNLOAD] Commit temporarily blocked ({type(exc).__name__}: {exc}); "
+                    f"retry {attempt + 1}/{len(retry_delays)} in {delay:.2f}s"
+                )
+                if cancel_event is not None:
+                    if cancel_event.wait(delay):
+                        raise DownloadCancelled("Download cancelled while waiting to commit") from exc
+                else:
+                    time.sleep(delay)
+
     def download_file(
         self, remote_directory: str, filename: str, destination: str,
         progress_callback=None, total_size_hint=None,
@@ -383,14 +418,15 @@ class FTPClient:
         directory = os.path.dirname(destination) or os.curdir
         prefix = f".{os.path.basename(destination)}."
         fd, temporary_path = tempfile.mkstemp(prefix=prefix, suffix=".part", dir=directory)
-        os.close(fd)
         transferred = 0
         self._diagnostic(
             f"[DOWNLOAD] Temporary file created: {temporary_path}; destination={destination}; "
             f"expected bytes={total_size!r}"
         )
         try:
-            with open(temporary_path, "wb") as output:
+            # Keep the exclusive mkstemp handle open; closing and reopening by
+            # path creates a race with scanners and other processes on Windows.
+            with os.fdopen(fd, "wb") as output:
                 def write_block(block):
                     nonlocal transferred
                     # Wait without touching Tk or the FTP control socket. The worker
@@ -495,7 +531,7 @@ class FTPClient:
             replace_started = time.monotonic()
             self._diagnostic(f"[DOWNLOAD] Commit: replacing {destination} with temporary file")
             try:
-                os.replace(temporary_path, destination)
+                self._replace_with_retry(temporary_path, destination, cancel_event)
             except OSError as exc:
                 self._diagnostic(
                     f"[DOWNLOAD] COMMIT FAILED after {time.monotonic() - replace_started:.3f}s; "
@@ -507,7 +543,15 @@ class FTPClient:
                 f"final file={destination}; bytes={transferred}"
             )
             if progress_callback:
-                progress_callback(transferred, total_size if total_size is not None else transferred)
+                try:
+                    progress_callback(transferred, total_size if total_size is not None else transferred)
+                except Exception as exc:
+                    # The file is already committed. A UI/event notification
+                    # failure must not turn a successful download into a failed task.
+                    self._diagnostic(
+                        f"[DOWNLOAD] Post-commit progress notification failed; "
+                        f"download remains committed: {type(exc).__name__}: {exc}"
+                    )
             return destination
         except DownloadCancelled:
             try:
