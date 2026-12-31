@@ -102,8 +102,7 @@ class DeveloperLogVisibilityTests(unittest.TestCase):
 class ConnectionErrorVisibilityTests(unittest.TestCase):
     """A failed connection must expose the underlying server/network error."""
 
-    @patch("ftp_explorer.app.messagebox.showerror")
-    def test_connection_error_is_logged_and_shown(self, showerror):
+    def test_connection_error_is_logged_and_shown_inline(self):
         app = AppEventOwnershipTests().make_app(
             ("error", RuntimeError("530 Login incorrect"), None)
         )
@@ -114,7 +113,9 @@ class ConnectionErrorVisibilityTests(unittest.TestCase):
         app._process_events()
 
         app.log.assert_called_once()
-        showerror.assert_called_once_with("connection_failed", "530 Login incorrect")
+        self.assertTrue(app.status_error)
+        self.assertEqual(app.status_error_key, "connection_failed")
+        self.assertGreaterEqual(app._update_status.call_count, 1)
         self.assertFalse(app.busy)
 
 
