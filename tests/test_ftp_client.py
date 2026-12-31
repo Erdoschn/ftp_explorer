@@ -1,3 +1,4 @@
+# 模块职责：FTP 客户端测试：通过模拟服务器和数据通道覆盖连接、目录解析、下载完整性、取消及文件提交行为。
 import os
 import tempfile
 import threading
@@ -379,7 +380,6 @@ class FTPClientParsingTests(unittest.TestCase):
     def test_large_download_survives_transient_idle_reads_and_preserves_exact_bytes(self):
         """Exercise many data blocks and brief socket stalls like a large transfer."""
 
-# 模块职责：FTP 客户端测试：通过模拟服务器和数据通道覆盖连接、目录解析、下载完整性、取消及文件提交行为。
         import hashlib
         import socket
 

@@ -1,3 +1,4 @@
+# 模块职责：主题几何测试：验证自绘控件圆角/尺寸计算在不同边界下稳定。
 import unittest
 
 from ftp_explorer.presentation.themes.minimal.theme import (
@@ -24,7 +25,6 @@ class CornerRadiusTests(unittest.TestCase):
 class KaiTiFontResolutionTests(unittest.TestCase):
     """KaiTi resolution must work with English and localized Windows font names."""
 
-# 模块职责：主题几何测试：验证自绘控件圆角/尺寸计算在不同边界下稳定。
 
     # 测试目的：覆盖 prefers english kaiti family 的预期结果。
     def test_prefers_english_kaiti_family(self):
