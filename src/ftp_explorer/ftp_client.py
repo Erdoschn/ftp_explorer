@@ -28,6 +28,10 @@ class DownloadIntegrityError(IOError):
     """Raised when the received file does not match the server-reported size."""
 
 
+class DownloadFinalReplyError(IOError):
+    """Raised when the data stream ends but FTP completion cannot be confirmed."""
+
+
 @dataclass(frozen=True)
 class FTPSettings:
     """Immutable connection parameters; password is excluded from repr output."""
@@ -494,9 +498,55 @@ class FTPClient:
                             break
                         last_activity = time.monotonic()
                         write_block(block)
+                    # EOF 只代表数据通道结束；先把已接收内容同步到磁盘，
+                    # 再等待独立的 FTP 控制通道最终响应，避免等待超时时丢失缓冲数据。
+                    self._diagnostic(
+                        f"[DOWNLOAD] Data channel EOF after {time.monotonic() - transfer_started:.3f}s; "
+                        f"received={transferred} bytes; waiting for server completion reply"
+                    )
                     data_socket.close()
                     data_socket = None
-                    final_reply = ftp.voidresp()
+                    output.flush()
+                    os.fsync(output.fileno())
+                    self._diagnostic(
+                        f"[DOWNLOAD] Data payload flushed to disk before final reply; "
+                        f"temporary file={temporary_path}; bytes={transferred}"
+                    )
+                    final_reply_started = time.monotonic()
+                    self._diagnostic(
+                        f"[DOWNLOAD] Final FTP response: waiting for server reply "
+                        f"(control socket timeout={self.timeout}s)"
+                    )
+                    try:
+                        final_reply = ftp.voidresp()
+                    except Exception as exc:
+                        elapsed = time.monotonic() - final_reply_started
+                        self._diagnostic(
+                            f"[DOWNLOAD] Final FTP response FAILED after {elapsed:.3f}s; "
+                            f"data channel had ended; received={transferred} bytes; "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+                        # voidresp failure leaves the control-channel protocol state
+                        # uncertain. Close it without sending QUIT and require reconnect.
+                        try:
+                            ftp.close()
+                        except Exception as close_exc:
+                            self._diagnostic(
+                                f"[DOWNLOAD] Control connection cleanup failed; "
+                                f"{type(close_exc).__name__}: {close_exc}"
+                            )
+                        if self.ftp is ftp:
+                            self.ftp = None
+                        raise DownloadFinalReplyError(
+                            f"FTP data transfer ended after {transferred} bytes, but the "
+                            f"server's final completion reply failed "
+                            f"({type(exc).__name__}: {exc}). The temporary file is preserved "
+                            f"at {temporary_path}; verify its contents before using it."
+                        ) from exc
+                    self._diagnostic(
+                        f"[DOWNLOAD] Final FTP response received in "
+                        f"{time.monotonic() - final_reply_started:.3f}s; reply={final_reply!r}"
+                    )
                 except Exception as exc:
                     self._diagnostic(
                         f"[DOWNLOAD] RETR FAILED after {time.monotonic() - transfer_started:.3f}s; "
@@ -526,9 +576,8 @@ class FTPClient:
                 # temporary file to its final destination.
                 if cancel_event is not None and cancel_event.is_set():
                     raise DownloadCancelled("Download cancelled by user")
-                output.flush()
-                os.fsync(output.fileno())
-                self._diagnostic(f"[DOWNLOAD] Temporary file flushed to disk: {temporary_path}")
+                # 数据通道 EOF 后已在等待最终响应前完成 flush/fsync；
+                # 这里不重复同步，直接关闭文件句柄并执行本地大小校验。
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelled("Download cancelled by user")
             actual_size = os.path.getsize(temporary_path)

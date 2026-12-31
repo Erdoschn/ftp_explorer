@@ -5,8 +5,8 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from ftp_explorer.ftp_client import (DownloadCancelled, DownloadIntegrityError, FTPClient, FTPSettings, FTPSUnavailable,
-                                     parse_ftp_url, parse_list_line)
+from ftp_explorer.ftp_client import (DownloadCancelled, DownloadFinalReplyError, DownloadIntegrityError,
+                                     FTPClient, FTPSettings, FTPSUnavailable, parse_ftp_url, parse_list_line)
 
 
 class FTPClientParsingTests(unittest.TestCase):
@@ -243,6 +243,70 @@ class FTPClientParsingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             with self.assertRaises(TimeoutError):
                 client.download_file("/", "download.bin", os.path.join(folder, "download.bin"))
+
+    # 验证数据通道正常结束、控制通道最终响应超时时，临时文件已落盘且不会覆盖目标文件。
+    def test_final_reply_timeout_preserves_durable_part_and_invalidates_control_connection(self):
+        import socket
+
+        client = FTPClient(FTPSettings("example.com", 21), timeout=0.01)
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.side_effect = socket.timeout("timed out")
+        client.ftp = ftp
+        diagnostics = []
+
+        client.diagnostic_callback = diagnostics.append
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"old-valid-file")
+
+            with self.assertRaises(DownloadFinalReplyError) as caught:
+                client.download_file("/", "download.bin", destination)
+
+            self.assertIn("temporary file is preserved", str(caught.exception))
+            with open(destination, "rb") as existing:
+                self.assertEqual(existing.read(), b"old-valid-file")
+            partials = [name for name in os.listdir(folder) if name.endswith(".part")]
+            self.assertEqual(len(partials), 1)
+            partial_path = os.path.join(folder, partials[0])
+            with open(partial_path, "rb") as partial:
+                self.assertEqual(partial.read(), b"data")
+            self.assertEqual(os.path.getsize(partial_path), 4)
+
+        ftp.close.assert_called_once_with()
+        self.assertIsNone(client.ftp)
+        self.assertTrue(any("Data channel EOF" in line for line in diagnostics))
+        self.assertTrue(any("Data payload flushed to disk before final reply" in line for line in diagnostics))
+        self.assertTrue(any("Final FTP response FAILED" in line for line in diagnostics))
+
+    # 最终响应正常时，确认新增阶段日志不会改变原有成功提交行为。
+    def test_final_reply_success_is_logged_separately_from_data_eof(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 4
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"data", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        diagnostics = []
+        client.diagnostic_callback = diagnostics.append
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            self.assertEqual(client.download_file("/", "download.bin", destination), destination)
+            with open(destination, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), b"data")
+
+        eof_index = next(i for i, line in enumerate(diagnostics) if "Data channel EOF" in line)
+        reply_index = next(i for i, line in enumerate(diagnostics) if "Final FTP response received" in line)
+        commit_index = next(i for i, line in enumerate(diagnostics) if "COMMIT completed" in line)
+        self.assertLess(eof_index, reply_index)
+        self.assertLess(reply_index, commit_index)
 
     # 职责说明：回归测试：验证 download preserves part file when commit fails 场景下的预期行为。
     def test_download_preserves_part_file_when_commit_fails(self):
