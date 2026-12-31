@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 # 项目元数据：包名、版本、简介、Python 最低版本和许可证。
 [project]
 name = "ftp-explorer"
-version = "0.3.22"
+version = "0.3.23"
 description = "A lightweight bilingual Tkinter FTP client for Windows and Python desktops."
 readme = "README.md"
 requires-python = ">=3.10"
