@@ -350,3 +350,75 @@ class FTPClientParsingTests(unittest.TestCase):
             self.assertEqual(os.listdir(folder), [])
             ftp.size.assert_not_called()
             ftp.transfercmd.assert_not_called()
+
+
+    def test_large_download_survives_transient_idle_reads_and_preserves_exact_bytes(self):
+        """Exercise many data blocks and brief socket stalls like a large transfer."""
+        import hashlib
+        import socket
+
+        client = FTPClient(FTPSettings("example.com", 21), timeout=10)
+        ftp = Mock()
+        chunk = bytes(range(256)) * 256  # 64 KiB per FTP data block.
+        block_count = 256                # 16 MiB total; far beyond a single recv.
+        expected_size = len(chunk) * block_count
+        ftp.size.return_value = expected_size
+
+        def receive_blocks():
+            for index in range(block_count):
+                if index and index % 17 == 0:
+                    # A short idle interval must not be mistaken for a dead transfer.
+                    yield socket.timeout()
+                yield chunk
+            yield b""
+
+        data_socket = Mock()
+        data_socket.recv.side_effect = receive_blocks()
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+        progress = []
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "large-download.bin")
+            client.download_file(
+                "/", "large-download.bin", destination,
+                progress_callback=lambda transferred, total: progress.append((transferred, total)),
+            )
+
+            self.assertEqual(os.path.getsize(destination), expected_size)
+            with open(destination, "rb") as downloaded:
+                actual_digest = hashlib.file_digest(downloaded, "sha256").hexdigest()
+
+        expected_digest = hashlib.sha256(chunk * block_count).hexdigest()
+        self.assertEqual(actual_digest, expected_digest)
+        self.assertEqual(progress[-1], (expected_size, expected_size))
+        self.assertTrue(all(progress[i][0] <= progress[i + 1][0]
+                            for i in range(len(progress) - 1)))
+        self.assertEqual(data_socket.recv.call_count, block_count + (block_count // 17) + 1)
+
+    def test_large_download_rejects_truncation_without_replacing_existing_file(self):
+        """A large transfer ending early must never overwrite a valid destination."""
+        client = FTPClient(FTPSettings("example.com", 21), timeout=10)
+        ftp = Mock()
+        expected_size = 16 * 1024 * 1024
+        ftp.size.return_value = expected_size
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"x" * (64 * 1024) for _ in range(32)] + [b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "large-download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"previous-complete-file")
+
+            with self.assertRaises(DownloadIntegrityError):
+                client.download_file("/", "large-download.bin", destination)
+
+            with open(destination, "rb") as existing:
+                self.assertEqual(existing.read(), b"previous-complete-file")
+            partials = [name for name in os.listdir(folder) if name.endswith(".part")]
+            self.assertEqual(len(partials), 1)
+            self.assertEqual(os.path.getsize(os.path.join(folder, partials[0])), 2 * 1024 * 1024)
