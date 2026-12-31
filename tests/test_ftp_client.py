@@ -4,7 +4,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from ftp_explorer.ftp_client import (DownloadCancelled, FTPClient, FTPSettings, FTPSUnavailable,
+from ftp_explorer.ftp_client import (DownloadCancelled, DownloadIntegrityError, FTPClient, FTPSettings, FTPSUnavailable,
                                      parse_ftp_url, parse_list_line)
 
 
@@ -286,3 +286,67 @@ class FTPClientParsingTests(unittest.TestCase):
                 client.download_file("/", "download.bin", destination, cancel_event=cancel)
             self.assertFalse(os.path.exists(destination))
             self.assertEqual(os.listdir(folder), [])
+
+
+    def test_download_uses_binary_mode_before_size_and_retr(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        payload = bytes(range(256)) * 32
+        ftp.size.return_value = len(payload)
+        data_socket = Mock()
+        data_socket.recv.side_effect = [payload, b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "binary.dat")
+            client.download_file("/", "binary.dat", destination)
+            with open(destination, "rb") as downloaded:
+                self.assertEqual(downloaded.read(), payload)
+
+        ftp.voidcmd.assert_called_once_with("TYPE I")
+        calls = [call[0] for call in ftp.method_calls]
+        self.assertLess(calls.index(("voidcmd", ("TYPE I",))), calls.index(("size", ("binary.dat",))))
+        self.assertLess(calls.index(("size", ("binary.dat",))), calls.index(("transfercmd", ("RETR binary.dat",))))
+
+    def test_download_size_mismatch_preserves_part_and_never_replaces_destination(self):
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.size.return_value = 10
+        data_socket = Mock()
+        data_socket.recv.side_effect = [b"short", b""]
+        ftp.transfercmd.return_value = data_socket
+        ftp.voidresp.return_value = "226 Transfer complete"
+        client.ftp = ftp
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with open(destination, "wb") as existing:
+                existing.write(b"old-valid-file")
+
+            with self.assertRaises(DownloadIntegrityError):
+                client.download_file("/", "download.bin", destination)
+
+            with open(destination, "rb") as existing:
+                self.assertEqual(existing.read(), b"old-valid-file")
+            partials = [name for name in os.listdir(folder) if name.endswith(".part")]
+            self.assertEqual(len(partials), 1)
+            with open(os.path.join(folder, partials[0]), "rb") as partial:
+                self.assertEqual(partial.read(), b"short")
+
+    def test_download_aborts_if_binary_mode_cannot_be_enabled(self):
+        import ftplib
+        client = FTPClient(FTPSettings("example.com", 21))
+        ftp = Mock()
+        ftp.voidcmd.side_effect = ftplib.error_perm("500 TYPE I unsupported")
+        client.ftp = ftp
+
+        with tempfile.TemporaryDirectory() as folder:
+            destination = os.path.join(folder, "download.bin")
+            with self.assertRaises(ftplib.error_perm):
+                client.download_file("/", "download.bin", destination)
+            self.assertFalse(os.path.exists(destination))
+            self.assertEqual(os.listdir(folder), [])
+            ftp.size.assert_not_called()
+            ftp.transfercmd.assert_not_called()
