@@ -22,6 +22,10 @@ class DownloadCancelled(Exception):
     """Raised when the user cancels a file transfer at a data-block boundary."""
 
 
+class DownloadIntegrityError(IOError):
+    """Raised when the received file does not match the server-reported size."""
+
+
 @dataclass(frozen=True)
 class FTPSettings:
     """Immutable connection parameters; password is excluded from repr output."""
@@ -341,6 +345,22 @@ class FTPClient:
             total_size = int(total_size_hint) if total_size_hint not in (None, "") else None
         except (TypeError, ValueError):
             total_size = None
+        # TYPE I is mandatory for byte-exact transfers. FTP sessions may still be
+        # in ASCII mode after a previous listing or server-side command; relying on
+        # the server default can silently corrupt binary files.
+        type_started = time.monotonic()
+        try:
+            type_reply = ftp.voidcmd("TYPE I")
+        except ftplib.all_errors as exc:
+            self._diagnostic(
+                f"[DOWNLOAD] TYPE I failed after {time.monotonic() - type_started:.3f}s; "
+                f"{type(exc).__name__}: {exc}"
+            )
+            raise
+        self._diagnostic(
+            f"[DOWNLOAD] Binary transfer mode (TYPE I) enabled in "
+            f"{time.monotonic() - type_started:.3f}s; server reply={type_reply!r}"
+        )
         size_started = time.monotonic()
         try:
             reported_size = ftp.size(filename)
@@ -380,8 +400,12 @@ class FTPClient:
                             raise DownloadCancelled("Download cancelled by user")
                     if cancel_event is not None and cancel_event.is_set():
                         raise DownloadCancelled("Download cancelled by user")
-                    output.write(block)
-                    transferred += len(block)
+                    written = output.write(block)
+                    if written != len(block):
+                        raise OSError(
+                            f"Short local write: expected {len(block)} bytes, wrote {written!r}"
+                        )
+                    transferred += written
                     if progress_callback:
                         progress_callback(transferred, total_size)
                 transfer_started = time.monotonic()
@@ -435,6 +459,14 @@ class FTPClient:
                     f"[DOWNLOAD] RETR completed in {time.monotonic() - transfer_started:.3f}s; "
                     f"received={transferred} bytes; final server reply={final_reply!r}"
                 )
+                # voidresp() validates the final 2xx FTP reply. Independently
+                # validate the byte count before allowing the temporary file to
+                # replace an existing destination.
+                if total_size is not None and transferred != total_size:
+                    raise DownloadIntegrityError(
+                        f"Downloaded size mismatch for {filename!r}: "
+                        f"server/listing expected {total_size} bytes, received {transferred} bytes"
+                    )
                 # The server may finish its final reply after the user has
                 # already requested cancellation. Check before committing the
                 # temporary file to its final destination.
@@ -445,6 +477,21 @@ class FTPClient:
                 self._diagnostic(f"[DOWNLOAD] Temporary file flushed to disk: {temporary_path}")
             if cancel_event is not None and cancel_event.is_set():
                 raise DownloadCancelled("Download cancelled by user")
+            actual_size = os.path.getsize(temporary_path)
+            if actual_size != transferred:
+                raise DownloadIntegrityError(
+                    f"Local file size mismatch for {filename!r}: "
+                    f"write counter={transferred} bytes, file on disk={actual_size} bytes"
+                )
+            if total_size is not None and actual_size != total_size:
+                raise DownloadIntegrityError(
+                    f"Local file size mismatch for {filename!r}: "
+                    f"expected {total_size} bytes, file on disk={actual_size} bytes"
+                )
+            self._diagnostic(
+                f"[DOWNLOAD] Integrity checks passed: received={transferred} bytes; "
+                f"on-disk={actual_size} bytes; expected={total_size!r}"
+            )
             replace_started = time.monotonic()
             self._diagnostic(f"[DOWNLOAD] Commit: replacing {destination} with temporary file")
             try:
