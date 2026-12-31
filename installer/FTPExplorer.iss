@@ -1,7 +1,7 @@
 ; 安装器脚本：定义产品身份、安装位置、快捷方式、卸载信息和安装后启动行为。
 #define MyAppName "FTP Explorer"
 #ifndef AppVersion
-  #define AppVersion "0.3.24"
+  #define AppVersion "0.3.25"
 #endif
 ; [Setup] 控制安装包身份、默认安装目录、权限级别、压缩方式和输出文件名。
 [Setup]

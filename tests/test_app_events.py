@@ -371,3 +371,48 @@ class SmoothStatusAndQueueActionTests(unittest.TestCase):
         self.assertEqual(active["status"], "paused")
         self.assertTrue(app._download_paused)
         pause_event.clear.assert_called_once()
+
+
+class DownloadErrorStatusTests(unittest.TestCase):
+    """Transfer failures should map to concise, meaningful queue labels."""
+
+    def test_download_errors_map_to_specific_statuses(self):
+        from ftp_explorer.ftp_client import (
+            DownloadFinalReplyError, DownloadIntegrityError,
+        )
+
+        classify = FTPExplorerApp._download_error_status_key
+        self.assertEqual(classify(TimeoutError("timed out")), "queue_error_timeout")
+        self.assertEqual(
+            classify(DownloadFinalReplyError("final reply failed: TimeoutError: timed out")),
+            "queue_error_reply_timeout",
+        )
+        self.assertEqual(
+            classify(DownloadFinalReplyError("final reply rejected")),
+            "queue_error_reply",
+        )
+        self.assertEqual(
+            classify(DownloadIntegrityError("size mismatch")),
+            "queue_error_integrity",
+        )
+        self.assertEqual(classify(ConnectionError("connection reset")), "queue_error_connection")
+        self.assertEqual(classify(PermissionError("access denied")), "queue_error_save")
+        self.assertEqual(classify(RuntimeError("unexpected transfer error")), "queue_error_generic")
+
+    def test_chinese_download_error_labels_are_short_and_descriptive(self):
+        from ftp_explorer.i18n import TEXT
+
+        expected = {
+            "queue_error_timeout": "下载超时",
+            "queue_error_reply_timeout": "响应超时",
+            "queue_error_reply": "响应失败",
+            "queue_error_integrity": "校验失败",
+            "queue_error_connection": "连接中断",
+            "queue_error_save": "保存失败",
+            "queue_error_server": "服务器拒绝",
+            "queue_error_invalid": "文件无效",
+            "queue_error_generic": "下载失败",
+        }
+        for key, label in expected.items():
+            self.assertEqual(TEXT[key][1], label)
+            self.assertLessEqual(len(label), 5)
