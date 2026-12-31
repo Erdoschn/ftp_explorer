@@ -37,6 +37,7 @@ class FTPExplorerApp:
         self.update_check_in_progress = False
         self._settings_update_dialog = None
         self.status_error = False
+        self.status_error_key = "operation_failed"
         self.operation_status = None
         self._connecting = False
         self._url_placeholder_active = True
@@ -498,7 +499,7 @@ class FTPExplorerApp:
             self.status_spinner.pack_forget()
             self.status_progress_label.pack_forget()
             if self.status_error:
-                key, text_color = "operation_failed", self.theme.palette["danger"]
+                key, text_color = self.status_error_key, self.theme.palette["danger"]
             elif self.connected:
                 key, text_color = "connected", self.theme.palette["success"]
             else:
@@ -615,6 +616,7 @@ class FTPExplorerApp:
         passive = self.passive_var.get()  # Read Tk state only on the UI thread.
         self.busy = True
         self.status_error = False
+        self.status_error_key = "operation_failed"
         self.operation_status = status_message
         self._connecting = connecting
         self._operation_progress = 0.0
@@ -684,6 +686,7 @@ class FTPExplorerApp:
                         self.status_progress_label.config(text="100%")
                         self.status_spinner.update_idletasks()
                         self.status_error = False
+                        self.status_error_key = "operation_failed"
                         self._pending_directory_path = None
                         self._pending_directory_snapshot = None
                     except Exception as exc:
@@ -728,7 +731,9 @@ class FTPExplorerApp:
                     else:
                         self.log(self.tr("error_prefix", data))
                         if was_connecting:
-                            messagebox.showerror(self.tr("connection_failed"), str(data))
+                            self.status_error = True
+                            self.status_error_key = "connection_failed"
+                            self._update_status()
                 elif event == "update_available":
                     self._finish_update_check(self.tr("update_found", data["version"]))
                     self._show_update_dialog(data)
@@ -817,7 +822,10 @@ class FTPExplorerApp:
         try:
             self.settings = parse_ftp_url(self.url_entry.get())
         except Exception as exc:
-            messagebox.showerror(self.tr("invalid_url"), str(exc))
+            self.log(self.tr("error_prefix", exc))
+            self.status_error = True
+            self.status_error_key = "connection_failed"
+            self._update_status()
             return
         self.current_path = self.settings.initial_path
         # Respect the explicitly selected URL scheme: ftp:// never attempts TLS.
