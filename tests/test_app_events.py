@@ -1,4 +1,6 @@
 """Regression tests for asynchronous UI event ownership."""
+
+# 模块职责：主界面事件测试：验证后台事件与 UI 状态之间的协调规则，避免非 FTP 事件误改 FTP 忙碌状态。
 import queue
 import unittest
 from unittest.mock import Mock, patch
@@ -9,6 +11,7 @@ from ftp_explorer.app import FTPExplorerApp
 class AppEventOwnershipTests(unittest.TestCase):
     """Update-service events must not unlock an active FTP operation."""
 
+    # 职责说明：内部辅助函数：封装 make app 相关处理，供本模块其他流程调用。
     def make_app(self, event):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.events = queue.Queue()
@@ -21,6 +24,7 @@ class AppEventOwnershipTests(unittest.TestCase):
         app.tr = lambda key, *args: key
         return app
 
+    # 职责说明：回归测试：验证 download cancel error is handled as cancellation 场景下的预期行为。
     def test_download_cancel_error_is_handled_as_cancellation(self):
         from ftp_explorer.ftp_client import DownloadCancelled
         app = self.make_app(("error", DownloadCancelled("cancelled"), None))
@@ -62,6 +66,7 @@ class AppEventOwnershipTests(unittest.TestCase):
 class ModifiedColumnInitialSortTests(unittest.TestCase):
     """The first click on Modified sorts newest-first."""
 
+    # 职责说明：回归测试：验证 first modified click uses descending timestamp order 场景下的预期行为。
     def test_first_modified_click_uses_descending_timestamp_order(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.sort_column = None
@@ -86,6 +91,7 @@ class ModifiedColumnInitialSortTests(unittest.TestCase):
 
 
 class DeveloperLogVisibilityTests(unittest.TestCase):
+    # 职责说明：回归测试：验证 log panel is reserved at bottom 场景下的预期行为。
     def test_log_panel_is_reserved_at_bottom(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.developer_mode = True
@@ -102,6 +108,7 @@ class DeveloperLogVisibilityTests(unittest.TestCase):
 class ConnectionErrorVisibilityTests(unittest.TestCase):
     """A failed connection must expose the underlying server/network error."""
 
+    # 职责说明：回归测试：验证 connection error is logged and shown inline 场景下的预期行为。
     def test_connection_error_is_logged_and_shown_inline(self):
         app = AppEventOwnershipTests().make_app(
             ("error", RuntimeError("530 Login incorrect"), None)
@@ -122,6 +129,7 @@ class ConnectionErrorVisibilityTests(unittest.TestCase):
 class StatusPresentationTests(unittest.TestCase):
     """The plain-FTP status exposes its security warning as a separate segment."""
 
+    # 职责说明：回归测试：验证 unencrypted status uses amber warning segment 场景下的预期行为。
     def test_unencrypted_status_uses_amber_warning_segment(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.busy = False
@@ -156,6 +164,7 @@ class StatusPresentationTests(unittest.TestCase):
 class ResponsiveFileColumnTests(unittest.TestCase):
     """The filename column must absorb available width on window resize."""
 
+    # 职责说明：回归测试：验证 name column is stretchable and metadata columns are fixed 场景下的预期行为。
     def test_name_column_is_stretchable_and_metadata_columns_are_fixed(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.tree = Mock()
@@ -187,6 +196,7 @@ class FileColumnSizingTests(unittest.TestCase):
 class ReleaseVersionMetadataTests(unittest.TestCase):
     """The runtime package, build metadata, and installer must agree on version."""
 
+    # 职责说明：回归测试：验证 project version values are synchronized 场景下的预期行为。
     def test_project_version_values_are_synchronized(self):
         import re
         from pathlib import Path
@@ -207,6 +217,7 @@ if __name__ == "__main__":
     unittest.main()
 
 class SolidStatusLampTests(unittest.TestCase):
+    # 职责说明：回归测试：验证 indicator is drawn as one solid circle 场景下的预期行为。
     def test_indicator_is_drawn_as_one_solid_circle(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.status_indicator = Mock()
@@ -219,6 +230,7 @@ class SolidStatusLampTests(unittest.TestCase):
 
 
 class CompactStatusTextTests(unittest.TestCase):
+    # 职责说明：回归测试：验证 chinese status labels are at most five characters 场景下的预期行为。
     def test_chinese_status_labels_are_at_most_five_characters(self):
         from ftp_explorer.i18n import TEXT
 
@@ -233,6 +245,7 @@ class CompactStatusTextTests(unittest.TestCase):
 class DownloadQueueManagementTests(unittest.TestCase):
     """Queue actions only remove waiting or finished items, never the active transfer."""
 
+    # 职责说明：回归测试：验证 remove waiting preserves active and finished items 场景下的预期行为。
     def test_remove_waiting_preserves_active_and_finished_items(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.download_queue = [
@@ -249,6 +262,7 @@ class DownloadQueueManagementTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in app.download_queue], [2, 3])
         app._refresh_download_manager.assert_called_once()
 
+    # 职责说明：回归测试：验证 clear finished preserves waiting and active items 场景下的预期行为。
     def test_clear_finished_preserves_waiting_and_active_items(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.download_queue = [
@@ -269,6 +283,7 @@ class DownloadQueueManagementTests(unittest.TestCase):
 class DownloadQueueAdmissionTests(unittest.TestCase):
     """An active download must not block adding another file to the queue."""
 
+    # 职责说明：回归测试：验证 active transfer allows adding more downloads 场景下的预期行为。
     def test_active_transfer_allows_adding_more_downloads(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.connected = True
@@ -277,6 +292,7 @@ class DownloadQueueAdmissionTests(unittest.TestCase):
 
         self.assertTrue(app._can_enqueue_downloads())
 
+    # 职责说明：回归测试：验证 other busy ftp operation does not allow queue addition 场景下的预期行为。
     def test_other_busy_ftp_operation_does_not_allow_queue_addition(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.connected = True
@@ -285,6 +301,7 @@ class DownloadQueueAdmissionTests(unittest.TestCase):
 
         self.assertFalse(app._can_enqueue_downloads())
 
+    # 职责说明：回归测试：验证 disconnected app does not allow queue addition 场景下的预期行为。
     def test_disconnected_app_does_not_allow_queue_addition(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         app.connected = False
@@ -297,9 +314,11 @@ class DownloadQueueAdmissionTests(unittest.TestCase):
 class SmoothStatusAndQueueActionTests(unittest.TestCase):
     """Status animation and row-level actions must be deterministic."""
 
+    # 职责说明：回归测试：验证 indicator color interpolation reaches midpoint 场景下的预期行为。
     def test_indicator_color_interpolation_reaches_midpoint(self):
         self.assertEqual(FTPExplorerApp._blend_hex("#000000", "#FFFFFF", 0.5), "#808080")
 
+    # 职责说明：回归测试：验证 queued row cancel does not touch active download 场景下的预期行为。
     def test_queued_row_cancel_does_not_touch_active_download(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         active = {"id": 2, "status": "downloading"}
@@ -314,6 +333,7 @@ class SmoothStatusAndQueueActionTests(unittest.TestCase):
         self.assertEqual(active["status"], "downloading")
         app._refresh_download_manager.assert_called_once()
 
+    # 职责说明：回归测试：验证 active row cancel sets only its cancel events 场景下的预期行为。
     def test_active_row_cancel_sets_only_its_cancel_events(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         cancel_event = Mock()
@@ -334,6 +354,7 @@ class SmoothStatusAndQueueActionTests(unittest.TestCase):
         cancel_event.set.assert_called_once()
         pause_event.set.assert_called_once()
 
+    # 职责说明：回归测试：验证 pause state is reflected in queue task 场景下的预期行为。
     def test_pause_state_is_reflected_in_queue_task(self):
         app = FTPExplorerApp.__new__(FTPExplorerApp)
         pause_event = Mock()

@@ -1,5 +1,7 @@
 """English and Simplified Chinese strings for the desktop UI."""
 
+# 模块职责：界面文案层：集中维护英文与简体中文文本，通过键值查找并格式化参数。
+
 TEXT = {
     "app_title": ("FTP Explorer", "FTP 文件浏览器"),
     "app_subtitle": ("A simple way to browse and download files", "轻松浏览和下载远程文件"),

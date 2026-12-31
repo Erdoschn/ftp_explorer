@@ -2,6 +2,8 @@
 
 This module deliberately has no Tkinter or FTP dependencies.
 """
+
+# 模块职责：本地设置层：负责设置文件路径、读取、合并保存和原子替换，不依赖界面或 FTP。
 from __future__ import annotations
 
 import json

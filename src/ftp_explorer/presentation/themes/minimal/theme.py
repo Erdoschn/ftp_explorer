@@ -1,4 +1,6 @@
 """Minimal visual theme pack. No FTP or application business rules live here."""
+
+# 模块职责：Minimal 主题实现：集中提供颜色令牌、控件样式、自绘按钮/滚动条及文件列表外观。
 from __future__ import annotations
 
 import tkinter as tk
@@ -8,11 +10,13 @@ from tkinter import ttk
 MAX_CORNER_RADIUS = 6.0
 
 
+# 职责说明：内部辅助函数：封装 corner radius 相关处理，供本模块其他流程调用。
 def _corner_radius(width, height):
     """Use one-eighth of the short side, capped to avoid pill-like corners."""
     return min(MAX_CORNER_RADIUS, max(0.0, min(width, height)) / 8)
 
 
+# 职责说明：内部辅助函数：封装 resolve kaiti family 相关处理，供本模块其他流程调用。
 def _resolve_kaiti_family(available_families):
     """Return the installed KaiTi family name, tolerating Windows font aliases.
 
@@ -36,6 +40,7 @@ def _resolve_kaiti_family(available_families):
 class _CanvasButton(tk.Canvas):
     """Flat custom button whose corner radius scales with its shortest side."""
 
+    # 职责说明：初始化控制器状态、加载本地偏好并启动界面与定时事件处理。
     def __init__(self, parent, palette, text="", command=None, style="Quiet.TButton", width=None, background=None, icon_only=False, tooltip=None):
         import tkinter.font as tkfont
 
@@ -69,6 +74,7 @@ class _CanvasButton(tk.Canvas):
         self.bind("<space>", self._invoke)
         self._draw()
 
+    # 职责说明：内部辅助函数：封装 configure 相关处理，供本模块其他流程调用。
     def configure(self, cnf=None, **kwargs):
         if "text" in kwargs:
             self.label = kwargs.pop("text")
@@ -84,6 +90,7 @@ class _CanvasButton(tk.Canvas):
 
     config = configure
 
+    # 职责说明：内部辅助函数：封装 shape 相关处理，供本模块其他流程调用。
     def _shape(self, x1, y1, x2, y2, radius, fill, outline=""):
         r = min(_corner_radius(x2-x1, y2-y1), (x2-x1)/2, (y2-y1)/2)
         k = 0.55228475
@@ -104,6 +111,7 @@ class _CanvasButton(tk.Canvas):
             elif p3 == curves[2][3]: points.extend((x1,y1+r))
         self.create_polygon(points, smooth=False, fill=fill, outline=outline, width=1 if outline else 0)
 
+    # 职责说明：内部辅助函数：封装 draw 相关处理，供本模块其他流程调用。
     def _draw(self, event=None):
         self.delete("all")
         w=max(self.winfo_width(), self.winfo_reqwidth())
@@ -131,22 +139,27 @@ class _CanvasButton(tk.Canvas):
         self._shape(1, 1, w - 1, h - 1, _corner_radius(w - 2, h - 2), fill, outline)
         self.create_text(w/2,h/2,text=self.label,font=self.font,fill=foreground)
 
+    # 职责说明：内部辅助函数：封装 enter 相关处理，供本模块其他流程调用。
     def _enter(self, event):
         self.hovered=True; self._draw()
 
+    # 职责说明：内部辅助函数：封装 leave 相关处理，供本模块其他流程调用。
     def _leave(self, event):
         self.hovered=False; self.pressed=False; self._draw()
 
+    # 职责说明：内部辅助函数：封装 press 相关处理，供本模块其他流程调用。
     def _press(self, event):
         if not self.disabled:
             self.pressed=True; self._draw()
 
+    # 职责说明：内部辅助函数：封装 release 相关处理，供本模块其他流程调用。
     def _release(self, event):
         invoke = self.pressed and not self.disabled and 0 <= event.x <= self.winfo_width() and 0 <= event.y <= self.winfo_height()
         self.pressed=False; self._draw()
         if invoke and self.command:
             self.command()
 
+    # 职责说明：内部辅助函数：封装 invoke 相关处理，供本模块其他流程调用。
     def _invoke(self, event=None):
         if not self.disabled and self.command:
             self.command()
@@ -155,6 +168,7 @@ class _CanvasButton(tk.Canvas):
 class _CanvasScrollbar:
     """Slim, theme-owned scrollbar with a rectangular, softly rounded thumb."""
 
+    # 职责说明：初始化控制器状态、加载本地偏好并启动界面与定时事件处理。
     def __init__(self, parent, command, palette):
         self.command = command
         self.palette = palette
@@ -174,13 +188,16 @@ class _CanvasScrollbar:
         self.canvas.bind("<Leave>", self._leave)
         self.hovered = False
 
+    # 职责说明：内部辅助函数：封装 pack 相关处理，供本模块其他流程调用。
     def pack(self, *args, **kwargs):
         self.canvas.pack(*args, **kwargs)
 
+    # 职责说明：内部辅助函数：封装 set 相关处理，供本模块其他流程调用。
     def set(self, first, last):
         self.first, self.last = float(first), float(last)
         self._draw()
 
+    # 职责说明：内部辅助函数：封装 draw 相关处理，供本模块其他流程调用。
     def _draw(self, event=None):
         c = self.canvas
         c.delete("all")
@@ -228,6 +245,7 @@ class _CanvasScrollbar:
                     points.extend((x1, y1+r))
         canvas.create_polygon(points, smooth=False, fill=fill, outline="")
 
+    # 职责说明：内部辅助函数：封装 press 相关处理，供本模块其他流程调用。
     def _press(self, event):
         top, bottom = self.thumb_bounds
         if top <= event.y <= bottom and self.last - self.first < 0.999:
@@ -237,6 +255,7 @@ class _CanvasScrollbar:
         else:
             self.command("scroll", 1, "pages")
 
+    # 职责说明：内部辅助函数：封装 drag 相关处理，供本模块其他流程调用。
     def _drag(self, event):
         if self.drag_origin is None:
             return
@@ -245,13 +264,16 @@ class _CanvasScrollbar:
         fraction = (event.y - origin_y) / height
         self.command("moveto", max(0.0, min(1.0, origin_first + fraction)))
 
+    # 职责说明：内部辅助函数：封装 release 相关处理，供本模块其他流程调用。
     def _release(self, event):
         self.drag_origin = None
 
+    # 职责说明：内部辅助函数：封装 enter 相关处理，供本模块其他流程调用。
     def _enter(self, event):
         self.hovered = True
         self._draw()
 
+    # 职责说明：内部辅助函数：封装 leave 相关处理，供本模块其他流程调用。
     def _leave(self, event):
         self.hovered = False
         self._draw()
@@ -279,9 +301,11 @@ class ThemePack:
         "scroll_hover": "#B4A493",
     }
 
+    # 职责说明：初始化控制器状态、加载本地偏好并启动界面与定时事件处理。
     def __init__(self):
         self._images = {}
 
+    # 职责说明：内部辅助函数：封装 checkbox image 相关处理，供本模块其他流程调用。
     def _checkbox_image(self, fill, outline, checked=False):
         # Transparent 18 px rounded rectangle: straight horizontal/vertical edges,
         # with only a restrained 3 px cubic-style corner radius.
@@ -307,6 +331,7 @@ class ThemePack:
                 image.put("#FFFFFF", (x, y))
         return image
 
+    # 职责说明：把主题色、字体、控件布局和状态映射应用到 Tk 根窗口。
     def apply(self, root) -> None:
         root.configure(background=self.palette["window"])
         style = ttk.Style(root)
@@ -410,6 +435,7 @@ class ThemePack:
         style.map("Treeview.Heading", background=[("active", p["surface_muted"])])
         style.configure("Horizontal.TProgressbar", troughcolor=p["surface_muted"], background=p["accent"], bordercolor=p["surface_muted"], lightcolor=p["accent"], darkcolor=p["accent"])
 
+    # 职责说明：创建统一外观的卡片容器。
     def create_card(self, parent, padding=10):
         """Create a subtly rounded surface and return (outer, content frame)."""
         outer = ttk.Frame(parent, style="CardOuter.TFrame")
@@ -427,6 +453,7 @@ class ThemePack:
             padx = pady = padding
         content.pack(fill="both", expand=True, padx=padx, pady=pady)
 
+        # 职责说明：内部辅助函数：封装 redraw 相关处理，供本模块其他流程调用。
         def redraw(event):
             canvas.delete("card-shape")
             width, height = max(event.width, 1), max(event.height, 1)
@@ -461,6 +488,7 @@ class ThemePack:
         canvas.bind("<Configure>", redraw)
         return outer, content
 
+    # 职责说明：创建主题按钮，并按样式选择自绘或 ttk 控件。
     def create_button(self, parent, text="", command=None, style="Quiet.TButton", width=None):
         """Create a proportional-radius button matching its parent surface."""
         parent_style = parent.cget("style") if isinstance(parent, ttk.Widget) else "TFrame"
@@ -468,6 +496,7 @@ class ThemePack:
         return _CanvasButton(parent, self.palette, text=text, command=command,
                              style=style, width=width, background=background or self.palette["window"])
 
+    # 职责说明：创建工具栏图标按钮。
     def create_icon_button(self, parent, glyph, command=None, tooltip=None):
         """Create a compact Windows-style toolbar button with a centered line glyph."""
         parent_style = parent.cget("style") if isinstance(parent, ttk.Widget) else "TFrame"
@@ -478,12 +507,14 @@ class ThemePack:
             icon_only=True, tooltip=tooltip,
         )
 
+    # 职责说明：创建主题滚动条并连接目标控件。
     def create_scrollbar(self, parent, orient, command):
         """Create a theme-owned scrollbar widget compatible with Treeview yscrollcommand."""
         if orient != "vertical":
             raise ValueError("Minimal theme currently provides a vertical scrollbar.")
         return _CanvasScrollbar(parent, command, self.palette)
 
+    # 职责说明：设置文件列表的行高、选中态和交替行外观。
     def configure_tree(self, tree) -> None:
         tree.tag_configure("even", background=self.palette["surface"])
         tree.tag_configure("odd", background=self.palette["row_alt"])

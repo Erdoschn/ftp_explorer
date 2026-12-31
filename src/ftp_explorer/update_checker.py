@@ -1,4 +1,6 @@
 """GitHub Releases update checks and portable executable updates."""
+
+# 模块职责：更新服务：查询 GitHub Releases、验证版本/下载完整性，并安全启动替换程序的更新流程。
 import hashlib
 import json
 import os
@@ -23,11 +25,13 @@ STABLE_VERSION = re.compile(r"^v?(\d+\.\d+\.\d+)$")
 SHA256_DIGEST = re.compile(r"^sha256:[0-9a-fA-F]{64}$")
 
 
+# 职责说明：内部辅助函数：封装 version 相关处理，供本模块其他流程调用。
 def _version(value):
     match = STABLE_VERSION.fullmatch(str(value))
     return tuple(int(part) for part in match.group(1).split(".")) if match else (0,)
 
 
+# 职责说明：内部辅助函数：封装 settings 相关处理，供本模块其他流程调用。
 def _settings():
     try:
         data = json.loads(SETTINGS.read_text(encoding="utf-8"))
@@ -36,16 +40,19 @@ def _settings():
         return {}
 
 
+# 职责说明：内部辅助函数：封装 save update snooze 相关处理，供本模块其他流程调用。
 def save_update_snooze():
     ROOT.mkdir(parents=True, exist_ok=True)
     data = _settings()
     data["update_snoozed_until"] = int(time.time()) + 7 * 86400
     SETTINGS.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
+# 职责说明：内部辅助函数：封装 developer mode enabled 相关处理，供本模块其他流程调用。
 def developer_mode_enabled():
     return bool(_settings().get("developer_mode", False))
 
 
+# 职责说明：内部辅助函数：封装 save developer mode 相关处理，供本模块其他流程调用。
 def save_developer_mode(enabled):
     ROOT.mkdir(parents=True, exist_ok=True)
     data = _settings()
@@ -55,6 +62,7 @@ def save_developer_mode(enabled):
     os.replace(temporary, SETTINGS)
 
 
+# 职责说明：查询 GitHub 最新发行版本并整理可供界面使用的元数据。
 def check_latest_release(force=False):
     """Return a newer stable release after validating its tag and asset metadata.
 
@@ -102,6 +110,7 @@ def check_latest_release(force=False):
 CHANGELOG_URL = f"https://raw.githubusercontent.com/{REPO}/main/docs/changelog.json"
 
 
+# 职责说明：读取版本更新记录并转换为展示所需结构。
 def fetch_changelog(current_version, latest_version):
     """Fetch maintained Chinese release notes and return only versions in the upgrade path."""
     request = urllib.request.Request(CHANGELOG_URL, headers={
@@ -130,6 +139,7 @@ def fetch_changelog(current_version, latest_version):
     return sorted(selected, key=lambda item: _version(item["version"]), reverse=True)
 
 
+# 职责说明：内部辅助函数：封装 open release page 相关处理，供本模块其他流程调用。
 def open_release_page(url):
     """Open only HTTPS GitHub release pages in the user's default browser."""
     parsed = urllib.parse.urlparse(url)
@@ -137,6 +147,7 @@ def open_release_page(url):
         webbrowser.open(url)
 
 
+# 职责说明：内部辅助函数：封装 desktop directory 相关处理，供本模块其他流程调用。
 def _desktop_directory():
     if sys.platform == "win32":
         try:
@@ -151,6 +162,7 @@ def _desktop_directory():
     return Path.home() / "Desktop"
 
 
+# 职责说明：把指定发行资产下载到桌面并验证文件完整性。
 def download_release_to_desktop(release, progress_callback=None):
     """Download the verified standalone EXE to the user's Windows Desktop."""
     version = release.get("version", "")
@@ -209,6 +221,7 @@ def download_release_to_desktop(release, progress_callback=None):
         raise
 
 
+# 职责说明：内部辅助函数：封装 update helper script 相关处理，供本模块其他流程调用。
 def _update_helper_script():
     """Build a resilient updater that verifies replacement and rolls back on failure."""
     return (
@@ -277,6 +290,7 @@ def _update_helper_script():
     )
 
 
+# 职责说明：下载并校验更新程序，准备安全替换和重启。
 def download_and_launch(release, progress_callback=None):
     """Verify and stage a release executable, then launch the platform updater."""
     if not getattr(sys, "frozen", False):

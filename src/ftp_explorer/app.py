@@ -1,4 +1,6 @@
 """Tkinter user interface for FTP Explorer."""
+
+# 模块职责：主界面控制器：把用户操作、Tkinter 控件、后台工作线程和事件队列连接起来；不直接实现 FTP 协议。
 from __future__ import annotations
 
 import os
@@ -24,6 +26,7 @@ from .presentation.theme_loader import load_theme
 class FTPExplorerApp:
     """Coordinate Tkinter views, serialized FTP work, and asynchronous update events."""
 
+    # 职责说明：初始化控制器状态、加载本地偏好并启动界面与定时事件处理。
     def __init__(self, root: tk.Tk):
         self.root = root
         self.language = load_preferences().get("language", "en")
@@ -73,19 +76,23 @@ class FTPExplorerApp:
         self.root.after(100, self._process_events)
         self.root.after(1800, self._check_updates_async)
 
+    # 职责说明：按当前语言解析界面文案，并转发格式化参数。
     def tr(self, key, *args):
         return translate(key, self.language, *args)
 
+    # 职责说明：内部辅助函数：封装 attach entry context menu 相关处理，供本模块其他流程调用。
     def _attach_entry_context_menu(self, entry):
         """Add a native-feeling right-click edit menu to an editable entry."""
         menu = tk.Menu(entry, tearoff=0)
 
+        # 职责说明：内部辅助函数：封装 has selection 相关处理，供本模块其他流程调用。
         def has_selection():
             try:
                 return bool(entry.selection_present())
             except (AttributeError, tk.TclError):
                 return False
 
+        # 职责说明：内部辅助函数：封装 can paste 相关处理，供本模块其他流程调用。
         def can_paste():
             try:
                 entry.clipboard_get()
@@ -93,17 +100,21 @@ class FTPExplorerApp:
             except tk.TclError:
                 return False
 
+        # 职责说明：内部辅助函数：封装 paste 相关处理，供本模块其他流程调用。
         def paste():
             entry.event_generate("<<Paste>>")
 
+        # 职责说明：内部辅助函数：封装 copy 相关处理，供本模块其他流程调用。
         def copy():
             if has_selection():
                 entry.event_generate("<<Copy>>")
 
+        # 职责说明：内部辅助函数：封装 delete 相关处理，供本模块其他流程调用。
         def delete():
             if has_selection() and str(entry.cget("state")) != "readonly":
                 entry.delete("sel.first", "sel.last")
 
+        # 职责说明：内部辅助函数：封装 select all 相关处理，供本模块其他流程调用。
         def select_all():
             entry.selection_range(0, "end")
             entry.icursor("end")
@@ -114,6 +125,7 @@ class FTPExplorerApp:
         menu.add_separator()
         menu.add_command(label=self.tr("select_all"), command=select_all)
 
+        # 职责说明：内部辅助函数：封装 show menu 相关处理，供本模块其他流程调用。
         def show_menu(event):
             entry.focus_set()
             menu.entryconfigure(0, state="normal" if can_paste() else "disabled")
@@ -132,6 +144,7 @@ class FTPExplorerApp:
         entry.bind("<Button-3>", show_menu, add="+")
         entry._edit_context_menu = menu
 
+    # 职责说明：内部辅助函数：封装 set log visibility 相关处理，供本模块其他流程调用。
     def _set_log_visibility(self):
         if self.developer_mode:
             if not self.log_frame.winfo_manager():
@@ -139,6 +152,7 @@ class FTPExplorerApp:
         elif self.log_frame.winfo_manager():
             self.log_frame.pack_forget()
 
+    # 职责说明：内部辅助函数：封装 open settings 相关处理，供本模块其他流程调用。
     def open_settings(self):
         dialog = tk.Toplevel(self.root)
         dialog.title(self.tr("settings"))
@@ -196,6 +210,7 @@ class FTPExplorerApp:
         buttons = ttk.Frame(frame_content, style="Card.TFrame")
         buttons.pack(fill="x")
 
+        # 职责说明：内部辅助函数：封装 save 相关处理，供本模块其他流程调用。
         def save():
             enabled = developer_var.get()
             passive = transfer_var.get() == "passive"
@@ -223,6 +238,7 @@ class FTPExplorerApp:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
 
+    # 职责说明：创建主窗口布局、文件列表、连接区和下载入口。
     def _build_ui(self):
         self.theme = load_theme(self.root)
         self.root.title(self.tr("app_title"))
@@ -364,6 +380,7 @@ class FTPExplorerApp:
         self.tree.bind("<Double-1>", self.open_selected)
 
 
+    # 职责说明：内部辅助函数：封装 activate url entry 相关处理，供本模块其他流程调用。
     def _activate_url_entry(self, event=None):
         """Remove the visual FTPS placeholder so pasted URLs replace it directly."""
         if self._url_placeholder_active:
@@ -371,11 +388,13 @@ class FTPExplorerApp:
             self._url_placeholder_active = False
         self.url_entry.configure(foreground=self.theme.palette["text"])
 
+    # 职责说明：内部辅助函数：封装 mark url entry edited 相关处理，供本模块其他流程调用。
     def _mark_url_entry_edited(self, event=None):
         """Use normal text color as soon as the user edits the address."""
         self._url_placeholder_active = False
         self.url_entry.configure(foreground=self.theme.palette["text"])
 
+    # 职责说明：内部辅助函数：封装 normalize url entry 相关处理，供本模块其他流程调用。
     def _normalize_url_entry(self, event=None):
         """Restore the hint when empty, or add FTPS to a bare hostname."""
         value = self.url_entry.get().strip()
@@ -392,10 +411,12 @@ class FTPExplorerApp:
             self.url_entry.insert(0, value)
         self.url_entry.configure(foreground=self.theme.palette["text"])
 
+    # 职责说明：内部辅助函数：封装 change language 相关处理，供本模块其他流程调用。
     def change_language(self, event=None):
         # Compatibility hook; language is now changed from Settings.
         self._refresh_language()
 
+    # 职责说明：内部辅助函数：封装 refresh language 相关处理，供本模块其他流程调用。
     def _refresh_language(self):
         self.root.title(self.tr("app_title"))
         self.header_subtitle.config(text=self.tr("app_subtitle"))
@@ -422,6 +443,7 @@ class FTPExplorerApp:
         self._refresh_download_manager()
         self._update_status()
 
+    # 职责说明：内部辅助函数：封装 configure file columns 相关处理，供本模块其他流程调用。
     def _configure_file_columns(self):
         """Keep metadata columns readable and let the filename use remaining width."""
         self.tree.column("name", width=280, minwidth=130, anchor="w", stretch=True)
@@ -429,6 +451,7 @@ class FTPExplorerApp:
         self.tree.column("size", width=120, minwidth=90, anchor="e", stretch=False)
         self.tree.column("modified", width=220, minwidth=150, anchor="w", stretch=False)
 
+    # 职责说明：内部辅助函数：封装 restore column widths 相关处理，供本模块其他流程调用。
     def _restore_column_widths(self):
         saved = load_preferences().get("column_widths", {})
         minimums = {"name": 130, "type": 100, "size": 90, "modified": 150}
@@ -444,6 +467,7 @@ class FTPExplorerApp:
             except (TypeError, ValueError, tk.TclError):
                 continue
 
+    # 职责说明：内部辅助函数：封装 save column widths 相关处理，供本模块其他流程调用。
     def _save_column_widths(self, event=None):
         if event is not None and self.tree.identify_region(event.x, event.y) != "separator":
             return
@@ -454,6 +478,7 @@ class FTPExplorerApp:
         except OSError as exc:
             self.log(self.tr("error_prefix", exc))
 
+    # 职责说明：内部辅助函数：封装 set indicator 相关处理，供本模块其他流程调用。
     def _set_indicator(self, color):
         """Draw a centered circular status lamp with no outline distortion."""
         self.status_indicator.delete("all")
@@ -467,6 +492,7 @@ class FTPExplorerApp:
         right = tuple(int(end[index:index + 2], 16) for index in (1, 3, 5))
         return "#" + "".join(f"{round(a + (b - a) * amount):02X}" for a, b in zip(left, right))
 
+    # 职责说明：内部辅助函数：封装 animate connecting indicator 相关处理，供本模块其他流程调用。
     def _animate_connecting_indicator(self):
         """Fade smoothly between two amber tones while the connection is pending."""
         if not self.busy or not self._connecting:
@@ -483,6 +509,7 @@ class FTPExplorerApp:
         self._set_indicator(color)
         self._indicator_after_id = self.root.after(55, self._animate_connecting_indicator)
 
+    # 职责说明：内部辅助函数：封装 update status 相关处理，供本模块其他流程调用。
     def _update_status(self):
         """Render connection state separately from download activity."""
         show_operation = self.busy and self._queue_active_task is None
@@ -524,6 +551,7 @@ class FTPExplorerApp:
             self.status.config(foreground=text_color, text=self.tr(key))
             self.status_warning.config(text="")
 
+    # 职责说明：内部辅助函数：封装 toggle download pause 相关处理，供本模块其他流程调用。
     def _toggle_download_pause(self):
         """Pause at the next FTP data block boundary, or resume the waiting worker."""
         if self._download_pause_event is None or self._download_cancel_event is None:
@@ -543,6 +571,7 @@ class FTPExplorerApp:
         self._refresh_download_manager()
         self._update_status()
 
+    # 职责说明：内部辅助函数：封装 cancel download 相关处理，供本模块其他流程调用。
     def _cancel_download(self):
         """Request cancellation and release a paused worker so it can clean up."""
         if self._download_cancel_event is None:
@@ -556,16 +585,19 @@ class FTPExplorerApp:
         self._refresh_download_manager()
         self._update_status()
 
+    # 职责说明：内部辅助函数：封装 start download progress 相关处理，供本模块其他流程调用。
     def _start_download_progress(self):
         self._download_paused = False
         self._refresh_download_manager()
 
+    # 职责说明：内部辅助函数：封装 update download progress 相关处理，供本模块其他流程调用。
     def _update_download_progress(self, transferred, total):
         if self._queue_active_task is not None:
             self._queue_active_task["transferred"] = transferred
             self._queue_active_task["total"] = total
         self._refresh_download_manager()
 
+    # 职责说明：内部辅助函数：封装 hide download progress 相关处理，供本模块其他流程调用。
     def _hide_download_progress(self):
         self._download_paused = False
         self._download_pause_event = None
@@ -592,6 +624,7 @@ class FTPExplorerApp:
             amount /= 1024
         return f"{amount:.1f} TB"
 
+    # 职责说明：内部辅助函数：封装 update sort headings 相关处理，供本模块其他流程调用。
     def _update_sort_headings(self):
         for column in ("name", "type", "size", "modified"):
             label = self.tr(column)
@@ -602,12 +635,14 @@ class FTPExplorerApp:
                 command=lambda key=column: self.sort_by_column(key),
             )
 
+    # 职责说明：内部辅助函数：封装 log 相关处理，供本模块其他流程调用。
     def log(self, message):
         self.log_text.configure(state="normal")
         self.log_text.insert("end", str(message) + "\n")
         self.log_text.see("end")
         self.log_text.configure(state="disabled")
 
+    # 职责说明：统一封装后台任务线程、进度/诊断回调及完成事件投递。
     def _run_async(self, task, callback, with_progress=False, status_message=None,
                    connecting=False, staged=False):
         """Run one FTP operation off the UI thread and report measured stage progress."""
@@ -622,9 +657,11 @@ class FTPExplorerApp:
         self._operation_progress = 0.0
         self._update_status()
 
+        # 职责说明：内部辅助函数：封装 worker 相关处理，供本模块其他流程调用。
         def worker():
             try:
                 last_progress_at = 0.0
+                # 职责说明：内部辅助函数：封装 report progress 相关处理，供本模块其他流程调用。
                 def report_progress(transferred, total):
                     nonlocal last_progress_at
                     now = time.monotonic()
@@ -633,8 +670,10 @@ class FTPExplorerApp:
                     ):
                         self.events.put(("progress", (transferred, total), None))
                         last_progress_at = now
+                # 职责说明：内部辅助函数：封装 report diagnostic 相关处理，供本模块其他流程调用。
                 def report_diagnostic(message):
                     self.events.put(("diagnostic", message, None))
+                # 职责说明：内部辅助函数：封装 report stage 相关处理，供本模块其他流程调用。
                 def report_stage(progress):
                     # All phases share one operation-wide range. The UI applies a
                     # second monotonic guard in case callbacks arrive out of order.
@@ -650,6 +689,7 @@ class FTPExplorerApp:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    # 职责说明：在 Tk 主线程消费后台事件，更新状态、进度和界面控件。
     def _process_events(self):
         """Apply worker results on Tk's main thread; workers never mutate widgets.
 
@@ -804,6 +844,7 @@ class FTPExplorerApp:
             pass
         self.root.after(100, self._process_events)
 
+    # 职责说明：按当前连接参数创建或取得 FTP 客户端实例。
     def _client(self, passive):
         if self.settings is None:
             raise RuntimeError("FTP connection settings are missing")
@@ -812,6 +853,7 @@ class FTPExplorerApp:
             diagnostic_callback=lambda message: self.events.put(("diagnostic", message, None)),
         )
 
+    # 职责说明：建立 FTP/FTPS 会话并执行登录及传输模式配置。
     def connect(self):
         # A visible placeholder is not a server address and must never be parsed.
         if self._url_placeholder_active:
@@ -835,6 +877,7 @@ class FTPExplorerApp:
         self.log(self.tr(log_key, self.settings.host, self.settings.port))
         self.log(f"[CONNECT] Requested scheme: {'ftps' if self.secure else 'ftp'}; target={self.settings.host}:{self.settings.port}; timeout=20s; passive={self.passive_var.get()}")
 
+        # 职责说明：内部辅助函数：封装 task 相关处理，供本模块其他流程调用。
         def task(passive, report_stage):
             client = self._client(passive)
             try:
@@ -849,6 +892,7 @@ class FTPExplorerApp:
                 client.close()
                 raise
 
+        # 职责说明：内部辅助函数：封装 done 相关处理，供本模块其他流程调用。
         def done(result):
             client, entries = result
             self._close_session()
@@ -863,6 +907,7 @@ class FTPExplorerApp:
 
         self._run_async(task, done, status_message="connecting_status", connecting=True, staged=True)
 
+    # 职责说明：仅在服务端明确拒绝 FTPS 时询问是否降级到明文 FTP。
     def _offer_plain_ftp_fallback(self, error):
         # Downgrade only after the server explicitly rejects AUTH TLS.
         # The user requested an automatic retry; make the loss of encryption visible.
@@ -872,6 +917,7 @@ class FTPExplorerApp:
         self.log(self.tr("fallback_plain_ftp"))
         self.connect_button.config(state="disabled")
 
+        # 职责说明：内部辅助函数：封装 task 相关处理，供本模块其他流程调用。
         def task(passive, report_stage):
             client = self._client(passive)
             try:
@@ -886,6 +932,7 @@ class FTPExplorerApp:
                 client.close()
                 raise
 
+        # 职责说明：内部辅助函数：封装 done 相关处理，供本模块其他流程调用。
         def done(result):
             client, entries = result
             self._close_session()
@@ -901,6 +948,7 @@ class FTPExplorerApp:
 
         self._run_async(task, done, status_message="connecting_status", connecting=True, staged=True)
 
+    # 职责说明：收尾更新检查状态，并处理检查结果或错误提示。
     def _finish_update_check(self, message):
         """Restore the settings controls and show the result of a manual update check."""
         self.update_check_in_progress = False
@@ -916,6 +964,7 @@ class FTPExplorerApp:
                 pass
         self._settings_update_dialog = None
 
+    # 职责说明：在后台检查 GitHub Releases，避免网络请求阻塞界面。
     def _check_updates_async(self, manual=False, settings_dialog=None):
         # Ignore repeated clicks while the same check is still running.
         if manual and self.update_check_in_progress:
@@ -928,6 +977,7 @@ class FTPExplorerApp:
             # The update checker exposes no intermediate milestones; show its
             # text state rather than a timer-driven animation that implies progress.
 
+        # 职责说明：内部辅助函数：封装 worker 相关处理，供本模块其他流程调用。
         def worker():
             try:
                 release = check_latest_release(force=manual)
@@ -939,6 +989,7 @@ class FTPExplorerApp:
                 self.events.put(("update_check_error", exc, manual))
         threading.Thread(target=worker, daemon=True).start()
 
+    # 职责说明：展示版本更新信息并绑定稍后、安装或下载到桌面的操作。
     def _show_update_dialog(self, release):
         dialog = tk.Toplevel(self.root)
         dialog.title(self.tr("update_title"))
@@ -963,17 +1014,20 @@ class FTPExplorerApp:
         buttons = ttk.Frame(frame)
         buttons.pack(fill="x")
 
+        # 职责说明：内部辅助函数：封装 later 相关处理，供本模块其他流程调用。
         def later():
             if suppress.get():
                 save_update_snooze()
             dialog.destroy()
 
+        # 职责说明：内部辅助函数：封装 install 相关处理，供本模块其他流程调用。
         def install():
             if suppress.get():
                 save_update_snooze()
             dialog.destroy()
             self._install_update(release)
 
+        # 职责说明：内部辅助函数：封装 download to desktop 相关处理，供本模块其他流程调用。
         def download_to_desktop():
             if suppress.get():
                 save_update_snooze()
@@ -991,6 +1045,7 @@ class FTPExplorerApp:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
 
+    # 职责说明：内部辅助函数：封装 open changelog page 相关处理，供本模块其他流程调用。
     def _open_changelog_page(self, latest_version):
         """Open a dedicated, scrollable page with Chinese notes for all intervening releases."""
         dialog = tk.Toplevel(self.root)
@@ -1008,6 +1063,7 @@ class FTPExplorerApp:
         dialog.changelog_hint = hint
         dialog.changelog_body = body
 
+        # 职责说明：内部辅助函数：封装 worker 相关处理，供本模块其他流程调用。
         def worker():
             try:
                 from .update_checker import fetch_changelog
@@ -1022,6 +1078,7 @@ class FTPExplorerApp:
         y = self.root.winfo_rooty() + (self.root.winfo_height() - dialog.winfo_height()) // 2
         dialog.geometry(f"+{x}+{y}")
 
+    # 职责说明：内部辅助函数：封装 populate changelog page 相关处理，供本模块其他流程调用。
     def _populate_changelog_page(self, dialog, entries, current_version, latest_version):
         """Render version navigation on the left and the selected release details on the right."""
         dialog.changelog_hint.config(
@@ -1057,6 +1114,7 @@ class FTPExplorerApp:
         details.configure(state="disabled")
         for item in entries:
             version_list.insert("end", item["version"])
+        # 职责说明：内部辅助函数：封装 show selected 相关处理，供本模块其他流程调用。
         def show_selected(event=None):
             selection = version_list.curselection()
             if not selection:
@@ -1072,6 +1130,7 @@ class FTPExplorerApp:
         version_list.selection_set(0)
         show_selected()
 
+    # 职责说明：内部辅助函数：封装 show update progress 相关处理，供本模块其他流程调用。
     def _show_update_progress(self, version):
         """Show download state in a dedicated window without blocking Tk's event loop."""
         self._close_update_progress()
@@ -1095,6 +1154,7 @@ class FTPExplorerApp:
         dialog.geometry(f"+{x}+{y}")
         self.update_progress_dialog = dialog
 
+    # 职责说明：内部辅助函数：封装 update update progress 相关处理，供本模块其他流程调用。
     def _update_update_progress(self, transferred, total):
         """Render byte progress; use an animated bar when the server omits Content-Length."""
         if self.update_progress_dialog is None or not self.update_progress_dialog.winfo_exists():
@@ -1120,6 +1180,7 @@ class FTPExplorerApp:
                 text=self.tr("update_progress_unknown", self._format_bytes(transferred)),
             )
 
+    # 职责说明：内部辅助函数：封装 complete update progress 相关处理，供本模块其他流程调用。
     def _complete_update_progress(self):
         """Show 100% only after download, digest verification, and staging succeed."""
         dialog = self.update_progress_dialog
@@ -1131,6 +1192,7 @@ class FTPExplorerApp:
         self.update_progress_bar["value"] = 100
         self.update_progress_label.config(text="100%")
 
+    # 职责说明：内部辅助函数：封装 close update progress 相关处理，供本模块其他流程调用。
     def _close_update_progress(self):
         """Close the updater window after download, verification, or an error."""
         dialog, self.update_progress_dialog = getattr(self, "update_progress_dialog", None), None
@@ -1142,6 +1204,7 @@ class FTPExplorerApp:
             except tk.TclError:
                 pass
 
+    # 职责说明：在后台把经过校验的发行文件保存到桌面。
     def _download_update_to_desktop(self, release):
         if not release.get("asset_url"):
             from .update_checker import open_release_page
@@ -1150,6 +1213,7 @@ class FTPExplorerApp:
 
         self._show_update_progress(release["version"])
 
+        # 职责说明：内部辅助函数：封装 worker 相关处理，供本模块其他流程调用。
         def worker():
             try:
                 path = download_release_to_desktop(
@@ -1163,6 +1227,7 @@ class FTPExplorerApp:
                 self.events.put(("update_error", exc, None))
         threading.Thread(target=worker, daemon=True).start()
 
+    # 职责说明：启动更新下载与替换流程，并将结果事件交回主线程。
     def _install_update(self, release):
         if not release.get("asset_url"):
             from .update_checker import open_release_page
@@ -1171,6 +1236,7 @@ class FTPExplorerApp:
         self.log(self.tr("downloading_update", release["version"]))
         self._show_update_progress(release["version"])
 
+        # 职责说明：内部辅助函数：封装 worker 相关处理，供本模块其他流程调用。
         def worker():
             try:
                 path = download_and_launch(
@@ -1184,6 +1250,7 @@ class FTPExplorerApp:
                 self.events.put(("update_error", exc, None))
         threading.Thread(target=worker, daemon=True).start()
 
+    # 职责说明：更新当前目录数据并刷新文件列表显示。
     def _show_entries(self, entries):
         """Reset sorting and render a newly loaded directory listing."""
         self.entries = list(entries)
@@ -1192,6 +1259,7 @@ class FTPExplorerApp:
         self._render_entries(self.entries)
         self._update_sort_headings()
 
+    # 职责说明：把远程目录条目转换为 Treeview 行。
     def _render_entries(self, entries):
         self.tree.delete(*self.tree.get_children())
         self.items.clear()
@@ -1204,6 +1272,7 @@ class FTPExplorerApp:
             ))
         self.path_label.config(text=self.current_path)
 
+    # 职责说明：切换指定列的升降序，并重新排列当前目录条目。
     def sort_by_column(self, column):
         if self.sort_column == column:
             self.sort_ascending = not self.sort_ascending
@@ -1217,6 +1286,7 @@ class FTPExplorerApp:
         direction = "ascending" if self.sort_ascending else "descending"
         self.log(self.tr("sorted_column", self.tr(column), self.tr(direction)))
 
+    # 职责说明：关闭当前 FTP 会话并清理连接状态。
     def _close_session(self):
         client, self.ftp_client = self.ftp_client, None
         if client is not None:
@@ -1225,6 +1295,7 @@ class FTPExplorerApp:
             except Exception:
                 pass
 
+    # 职责说明：取得当前可用于操作的 FTP 客户端；未连接时拒绝继续。
     def _active_client(self, passive, progress_callback=None):
         # All FTP operations are serialized by _run_async, so this session is
         # never used concurrently from multiple worker threads.
@@ -1237,6 +1308,7 @@ class FTPExplorerApp:
             self.ftp_client.ftp.set_pasv(passive)
         return self.ftp_client
 
+    # 职责说明：执行远程目录读取任务并返回目录内容。
     def _list_task(self, path, passive, report_stage=None):
         # If a session must be recreated, reserve the first part of this same
         # operation bar for login; otherwise directory listing uses the full range.
@@ -1263,6 +1335,7 @@ class FTPExplorerApp:
             self._close_session()
             raise
 
+    # 职责说明：准备目录切换时的目标路径与界面快照。
     def _prepare_directory_read(self, target_path):
         """Clear stale rows before a directory request and show its intended path."""
         self._pending_directory_snapshot = {
@@ -1277,6 +1350,7 @@ class FTPExplorerApp:
         self.entries.clear()
         self.path_label.config(text=target_path)
 
+    # 职责说明：重新读取当前远程目录。
     def refresh(self):
         if self.connected and not self.busy:
             self._prepare_directory_read(self.current_path)
@@ -1285,6 +1359,7 @@ class FTPExplorerApp:
                 self._show_entries, status_message="opening_folder", staged=True,
             )
 
+    # 职责说明：安全断开当前会话，并处理正在进行的操作限制。
     def disconnect(self):
         if self.busy:
             self.log(self.tr("wait_before_disconnect"))
@@ -1297,10 +1372,12 @@ class FTPExplorerApp:
         self._update_status()
         self.log(self.tr("disconnected_log"))
 
+    # 职责说明：读取当前文件列表中的选中条目。
     def selected_item(self):
         selection = self.tree.selection()
         return self.items.get(selection[0]) if selection else None
 
+    # 职责说明：根据双击条目类型进入文件夹或触发文件下载。
     def open_selected(self, event=None):
         # Tk may deliver the double-click before selection state is refreshed;
         # explicitly select the row under the pointer before dispatching the action.
@@ -1317,10 +1394,12 @@ class FTPExplorerApp:
         elif item.get("type") == "File":
             self.download()
 
+    # 职责说明：异步切换远程目录，完成后更新路径和列表。
     def change_directory(self, path):
         if not self.connected or self.busy:
             return
 
+        # 职责说明：内部辅助函数：封装 done 相关处理，供本模块其他流程调用。
         def done(entries):
             self.current_path = path
             self._show_entries(entries)
@@ -1332,16 +1411,19 @@ class FTPExplorerApp:
             done, status_message="opening_folder", staged=True,
         )
 
+    # 职责说明：导航到当前远程目录的父目录。
     def go_up(self):
         if not self.connected or self.current_path == "/":
             return
         parent = self.current_path.rstrip("/").rsplit("/", 1)[0] or "/"
         self.change_directory(parent)
 
+    # 职责说明：检查当前状态是否允许将选中文件加入下载队列。
     def _can_enqueue_downloads(self):
         """Allow queue additions during an active transfer, but not during other FTP work."""
         return self.connected and (not self.busy or self._queue_active_task is not None)
 
+    # 职责说明：收集选中文件并创建下载任务。
     def download(self):
         """Add selected remote files to the serial download queue."""
         if not self._can_enqueue_downloads():
@@ -1396,6 +1478,7 @@ class FTPExplorerApp:
             self.log(self.tr("download_queue_added", added))
         self._start_next_download()
 
+    # 职责说明：打开下载管理窗口并显示任务状态和操作按钮。
     def open_download_manager(self):
         """Show queued, active, and completed transfers for this session."""
         if self._download_manager_dialog is not None:
@@ -1456,6 +1539,7 @@ class FTPExplorerApp:
         self._queue_action_buttons = {}
         scrollbar = self.theme.create_scrollbar(list_frame, orient="vertical", command=tree.yview)
 
+        # 职责说明：内部辅助函数：封装 on tree scroll 相关处理，供本模块其他流程调用。
         def on_tree_scroll(first, last):
             scrollbar.set(first, last)
             self.root.after_idle(self._render_queue_action_buttons)
@@ -1468,6 +1552,7 @@ class FTPExplorerApp:
         dialog.bind("<Destroy>", lambda event: self._on_download_manager_destroy(event, dialog))
         self._refresh_download_manager()
 
+    # 职责说明：内部辅助函数：封装 on download manager destroy 相关处理，供本模块其他流程调用。
     def _on_download_manager_destroy(self, event, dialog):
         if event.widget is dialog:
             self._download_manager_dialog = None
@@ -1478,6 +1563,7 @@ class FTPExplorerApp:
             self.download_cancel_button = None
             self._queue_action_buttons = {}
 
+    # 职责说明：根据下载队列当前状态刷新管理窗口。
     def _refresh_download_manager(self):
         count = sum(task["status"] in {"queued", "downloading", "paused", "canceling"} for task in self.download_queue)
         active = self._queue_active_task
@@ -1574,6 +1660,7 @@ class FTPExplorerApp:
         except tk.TclError:
             pass
 
+    # 职责说明：内部辅助函数：封装 render queue action buttons 相关处理，供本模块其他流程调用。
     def _render_queue_action_buttons(self):
         """Place real theme buttons inside the visible action cells of the queue."""
         tree = self._download_tree
@@ -1644,6 +1731,7 @@ class FTPExplorerApp:
         except tk.TclError:
             pass
 
+    # 职责说明：内部辅助函数：封装 handle queue action click 相关处理，供本模块其他流程调用。
     def _handle_queue_action_click(self, event):
         """Dispatch the action clicked in the queue row's final column."""
         tree = self._download_tree
@@ -1655,6 +1743,7 @@ class FTPExplorerApp:
         cell = tree.bbox(iid, "#5")
         self._act_on_download_task(int(iid), event.x - cell[0] if cell else 0)
 
+    # 职责说明：内部辅助函数：封装 act on download task 相关处理，供本模块其他流程调用。
     def _act_on_download_task(self, task_id, local_x=0):
         """Apply pause, resume, cancel, or remove to exactly one queue item."""
         task = next((item for item in self.download_queue if item["id"] == task_id), None)
@@ -1679,6 +1768,7 @@ class FTPExplorerApp:
             self.download_queue.remove(task)
         self._refresh_download_manager()
 
+    # 职责说明：内部辅助函数：封装 cancel task 相关处理，供本模块其他流程调用。
     def _cancel_task(self, task):
         """Cancel one active task, releasing a paused worker for cleanup."""
         if task is not self._queue_active_task:
@@ -1693,6 +1783,7 @@ class FTPExplorerApp:
             pause_event.set()
         task["status"] = "canceling"
 
+    # 职责说明：内部辅助函数：封装 remove queued downloads 相关处理，供本模块其他流程调用。
     def _remove_queued_downloads(self):
         if self._download_tree is None:
             return
@@ -1701,11 +1792,13 @@ class FTPExplorerApp:
                                if task["id"] not in selected or task["status"] != "queued"]
         self._refresh_download_manager()
 
+    # 职责说明：内部辅助函数：封装 clear finished downloads 相关处理，供本模块其他流程调用。
     def _clear_finished_downloads(self):
         self.download_queue = [task for task in self.download_queue
                                if task["status"] not in {"completed", "failed", "cancelled"}]
         self._refresh_download_manager()
 
+    # 职责说明：按队列顺序启动下一个可执行下载任务。
     def _start_next_download(self):
         """Run one queued transfer at a time on the shared FTP control session."""
         if self.busy or self._queue_active_task is not None or not self.connected:
@@ -1726,6 +1819,7 @@ class FTPExplorerApp:
         self._refresh_download_manager()
         self.log(self.tr("downloading", task_item["filename"]))
 
+        # 职责说明：内部辅助函数：封装 run 相关处理，供本模块其他流程调用。
         def run(passive, report_progress):
             client = self._active_client(passive)
             try:
@@ -1738,6 +1832,7 @@ class FTPExplorerApp:
                 self._close_session()
                 raise
 
+        # 职责说明：内部辅助函数：封装 done 相关处理，供本模块其他流程调用。
         def done(path):
             task_item["status"] = "completed"
             task_item["transferred"] = task_item.get("total") or task_item.get("transferred", 0)

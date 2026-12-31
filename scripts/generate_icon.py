@@ -3,6 +3,8 @@
 The source PNG and ICO are the design authority. This script deliberately
 performs no drawing, resizing, recoloring, or re-encoding.
 """
+
+# 模块职责：图标资源准备脚本：把已批准的原始 PNG/ICO 原样复制到构建所需位置并校验字节一致。
 from pathlib import Path
 import shutil
 

@@ -1,3 +1,4 @@
+# 模块职责：更新服务测试：模拟 GitHub 响应与下载过程，验证版本判断和更新文件校验。
 import hashlib
 import json
 import tempfile
@@ -9,6 +10,7 @@ from ftp_explorer import update_checker
 
 
 class UpdateCheckerSecurityTests(unittest.TestCase):
+    # 测试目的：覆盖 update helper resets pyinstaller environment for fresh processes 的预期结果。
     def test_update_helper_resets_pyinstaller_environment_for_fresh_processes(self):
         script = update_checker._update_helper_script()
         reset = "$env:PYINSTALLER_RESET_ENVIRONMENT = '1'"
@@ -21,6 +23,7 @@ class UpdateCheckerSecurityTests(unittest.TestCase):
         self.assertIn("12 attempts", script)
         self.assertIn("Previous executable restored from rollback copy.", script)
 
+    # 测试目的：覆盖 developer mode preference is persisted without overwriting other settings 的预期结果。
     def test_developer_mode_preference_is_persisted_without_overwriting_other_settings(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -33,6 +36,7 @@ class UpdateCheckerSecurityTests(unittest.TestCase):
                 update_checker.save_developer_mode(False)
                 self.assertFalse(update_checker.developer_mode_enabled())
 
+    # 测试目的：覆盖 version parser rejects path like tags 的预期结果。
     def test_version_parser_rejects_path_like_tags(self):
         self.assertEqual(update_checker._version("0.3.0"), (0, 3, 0))
         self.assertEqual(update_checker._version("../../evil"), (0,))

@@ -1,5 +1,7 @@
 """PyInstaller entry point for the FTP Explorer package."""
 
+# 模块职责：启动器：负责冻结版启动参数处理，并把正常启动交给应用入口。
+
 import os
 import subprocess
 import sys
