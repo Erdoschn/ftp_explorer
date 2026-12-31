@@ -1,5 +1,7 @@
 """Run FTP Explorer with ``python -m ftp_explorer``."""
 
+# 模块职责：应用入口：创建 Tk 根窗口、设置窗口图标、实例化主控制器并启动事件循环。
+
 import sys
 import tkinter as tk
 from pathlib import Path

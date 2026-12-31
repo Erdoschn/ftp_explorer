@@ -1,4 +1,6 @@
 """Load a visual theme pack without coupling it to FTP or update services."""
+
+# 模块职责：主题加载器：校验主题标识、注册/动态发现主题，并在主题不可用时回退到默认主题。
 from __future__ import annotations
 
 import importlib

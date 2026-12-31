@@ -11,10 +11,13 @@ concurrency:
   cancel-in-progress: true
 permissions:
   contents: write
+# 工作流总入口：PR 做验证；main/tag 负责构建并发布正式发行资产。
 jobs:
+  # 所有步骤在 Windows runner 上执行，确保安装器和可执行文件符合目标平台。
   test-and-build:
     runs-on: windows-latest
     steps:
+      # 先取当前触发提交的源码快照，避免构建内容与触发版本不一致。
       - name: Download source archive
         shell: pwsh
         run: |
@@ -25,21 +28,27 @@ jobs:
           Expand-Archive -Path $archive -DestinationPath $extract -Force
           $sourceRoot = Get-ChildItem -Path $extract -Directory | Select-Object -First 1
           Copy-Item -Path "$($sourceRoot.FullName)\*" -Destination $env:GITHUB_WORKSPACE -Recurse -Force
+      # 固定 Python 版本，减少不同 runner 环境造成的构建差异。
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.12"
+      # Pillow 仅用于图标资源准备脚本的依赖环境；源图标不会被重新绘制。
       - name: Install icon generator dependency
         run: python -m pip install Pillow==12.1.1
+      # 将用户批准的原始图标复制到打包目录，并校验字节一致。
       - name: Generate application icon assets
         run: python scripts/generate_icon.py
+      # 先运行离线单元测试，失败时不继续发布流程。
       - name: Run tests
         shell: pwsh
         run: |
           $env:PYTHONPATH = "src"
           python -m unittest discover -s tests -v
+      # 固定 PyInstaller 版本，保证冻结打包过程可复现。
       - name: Install pinned packager
         run: python -m pip install pyinstaller==6.22.3
+      # 收集应用启动所需的 MSVC 运行库，避免干净 Windows 环境缺少依赖。
       - name: Stage app-local Microsoft runtime DLLs
         shell: pwsh
         run: |
@@ -78,6 +87,7 @@ jobs:
             }
           }
           Get-ChildItem $runtimeDirectory | ForEach-Object { Write-Host "Bundling $($_.Name)" }
+      # 构建控制台测试版，用于在不展示 GUI 的情况下验证冻结环境。
       - name: Build console smoke-test EXE
         shell: pwsh
         run: |
@@ -91,6 +101,7 @@ jobs:
           $buildArgs += @("--paths", "src", "launcher.py")
           & python @buildArgs
           if ($LASTEXITCODE -ne 0) { throw "Console smoke-test build failed." }
+      # 实际启动冻结程序并检查它是否能持续运行，而非立即崩溃。
       - name: Smoke-test packaged application startup
         shell: pwsh
         run: |
@@ -105,6 +116,7 @@ jobs:
             throw "Packaged application exited during startup (exit code $($process.ExitCode)). stdout: $out stderr: $err"
           }
           Stop-Process -Id $process.Id -Force
+      # 构建用户可直接运行的单文件便携版。
       - name: Build portable EXE
         shell: pwsh
         run: |
@@ -118,6 +130,7 @@ jobs:
           $buildArgs += @("--paths", "src", "launcher.py")
           & python @buildArgs
           if ($LASTEXITCODE -ne 0) { throw "Portable GUI build failed." }
+      # 检查最终归档中确实包含关键运行库，而不只检查临时目录。
       - name: Verify app-local runtime DLLs are embedded
         shell: pwsh
         run: |
@@ -128,6 +141,7 @@ jobs:
               throw "$required is missing from the final executable archive."
             }
           }
+      # 验证正式 GUI EXE 的独立进程重启路径，覆盖更新器启动新实例的场景。
       - name: Self-test final windowed executable runtime
         shell: pwsh
         run: |
@@ -138,6 +152,7 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Final windowed executable failed its fresh-instance relaunch self-test (exit code $($process.ExitCode))."
           }
+      # 检查便携版产物存在并输出 SHA-256。
       - name: Verify standalone executable
         shell: pwsh
         run: |
@@ -145,12 +160,14 @@ jobs:
           $item = Get-Item "dist/FTPExplorer.exe"
           $hash = Get-FileHash "dist/FTPExplorer.exe" -Algorithm SHA256
           Write-Host "$($item.Name) $($item.Length) bytes SHA256=$($hash.Hash)"
+      # 安装 Windows 安装包编译器。
       - name: Install Inno Setup
         shell: pwsh
         run: |
           choco install innosetup --yes --no-progress
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
+      # 读取应用包版本并编译标准安装程序。
       - name: Build standard installer
         shell: pwsh
         run: |
@@ -164,6 +181,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
           $installer = "dist/FTPExplorer-Setup-$version.exe"
           if (-not (Test-Path $installer)) { throw "Installer output was not created: $installer" }
+      # 在临时目录执行静默安装、文件存在检查和静默卸载。
       - name: Test installer and uninstaller
         shell: pwsh
         run: |
@@ -184,6 +202,7 @@ jobs:
           ) -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "Silent uninstallation failed: $($process.ExitCode)" }
           if (Test-Path $installedExe) { throw "Application executable remains after uninstall." }
+      # 为每个发布文件生成 SHA-256 清单，供下载后校验。
       - name: Generate release checksums
         shell: pwsh
         run: |
@@ -197,6 +216,7 @@ jobs:
             $hash = Get-FileHash $file -Algorithm SHA256
             "$($hash.Hash.ToLower())  $(Split-Path $file -Leaf)" | Add-Content "dist/SHA256SUMS.txt"
           }
+      # 保存本次构建产物，便于 PR 检查或下载。
       - name: Upload build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -206,6 +226,7 @@ jobs:
             dist/FTPExplorer-Setup-*.exe
             dist/SHA256SUMS.txt
           if-no-files-found: error
+      # 仅 main 或版本标签触发正式发布；已有 Release 则更新资产，否则创建。
       - name: Publish the versioned GitHub Release
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
         env:

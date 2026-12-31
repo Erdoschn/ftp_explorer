@@ -46,6 +46,10 @@ iscc /DAppVersion=0.2.7 installer/FTPExplorer.iss
 FTPS certificate validation uses the operating system's default trusted CA store. Invalid certificates are not silently accepted. Plain FTP is unencrypted and should be used only when explicitly accepted, preferably on a trusted network. The updater contacts the GitHub Releases API at startup; it does not send FTP credentials or remote directory listings. The one-week update reminder and developer-mode preference are stored locally in the user's application-data directory. Connection logs are hidden by default and are not transmitted. FTP credentials are not written to this settings file.
 The project does not contain server credentials. Do not commit real FTP URLs, passwords, downloaded files, or private server listings.
 
+## Architecture guide
+
+For a detailed Chinese explanation of module responsibilities, call flows, threading, download finalization, theme extensions, tests, and the Windows release pipeline, see [docs/architecture.md](docs/architecture.md).
+
 ## Project structure
 ```text
 src/ftp_explorer/

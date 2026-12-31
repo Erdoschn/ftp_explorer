@@ -1,5 +1,7 @@
 """FTP protocol operations. This module intentionally contains no Tkinter code."""
 
+# 模块职责：FTP/FTPS 服务层：解析地址、建立安全连接、读取远程目录并可靠下载文件；不依赖 Tkinter。
+
 from __future__ import annotations
 
 import ftplib
@@ -38,6 +40,7 @@ class FTPSettings:
     secure: bool = True
 
 
+# 职责说明：解析 FTP/FTPS URL，提取主机、端口、凭据和远程路径。
 def parse_ftp_url(raw_url: str) -> FTPSettings:
     """Parse an FTP(S) URL and reject control characters before issuing commands."""
     parsed = urlsplit(raw_url.strip())
@@ -67,6 +70,7 @@ def parse_ftp_url(raw_url: str) -> FTPSettings:
     )
 
 
+# 职责说明：解析传统 LIST 命令的一行文本，提取文件元数据。
 def parse_list_line(line: str) -> dict | None:
     """Parse common Unix and Windows FTP LIST rows; return None if unknown."""
     # Unix: permissions links owner group size month day year-or-time name
@@ -109,6 +113,7 @@ def parse_list_line(line: str) -> dict | None:
 class FTPClient:
     """Manage one FTP or explicit-FTPS session and its remote file operations."""
 
+    # 职责说明：初始化控制器状态、加载本地偏好并启动界面与定时事件处理。
     def __init__(self, settings: FTPSettings, passive: bool = True, timeout: int = 20, secure: bool = True, diagnostic_callback=None):
         self.settings = settings
         self.passive = passive
@@ -119,12 +124,15 @@ class FTPClient:
         # MLSD capability is cached only for this authenticated session.
         self._mlsd_unsupported = False
 
+    # 职责说明：内部辅助函数：封装 diagnostic 相关处理，供本模块其他流程调用。
     def _diagnostic(self, message: str) -> None:
         if self.diagnostic_callback is not None:
             self.diagnostic_callback(message)
 
+    # 职责说明：建立 FTP/FTPS 会话并执行登录及传输模式配置。
     def connect(self, progress_callback=None) -> None:
         """Establish and authenticate the control connection with phase diagnostics."""
+        # 职责说明：内部辅助函数：封装 report 相关处理，供本模块其他流程调用。
         def report(value):
             if progress_callback is not None:
                 progress_callback(value)
@@ -134,6 +142,7 @@ class FTPClient:
             ftp = ftplib.FTP_TLS(timeout=self.timeout, encoding="utf-8", context=ssl.create_default_context())
         else:
             ftp = ftplib.FTP(timeout=self.timeout, encoding="utf-8")
+        # 职责说明：内部辅助函数：封装 run phase 相关处理，供本模块其他流程调用。
         def run_phase(name, action, start, end):
             # Log actual elapsed time and the exact protocol phase that failed.
             report(start)
@@ -199,6 +208,7 @@ class FTPClient:
         self.ftp = ftp
         self._diagnostic("[FTP] Control connection established successfully")
 
+    # 职责说明：关闭底层 FTP 控制连接和数据会话资源。
     def close(self) -> None:
         """Close the active session, tolerating servers that reject QUIT."""
         if self.ftp is None:
@@ -210,13 +220,16 @@ class FTPClient:
         finally:
             self.ftp = None
 
+    # 职责说明：内部辅助函数：封装 enter   相关处理，供本模块其他流程调用。
     def __enter__(self) -> "FTPClient":
         self.connect()
         return self
 
+    # 职责说明：内部辅助函数：封装 exit   相关处理，供本模块其他流程调用。
     def __exit__(self, exc_type, exc, traceback) -> None:
         self.close()
 
+    # 职责说明：内部辅助函数：封装 require connection 相关处理，供本模块其他流程调用。
     def _require_connection(self) -> ftplib.FTP:
         if self.ftp is None:
             raise RuntimeError("FTP client is not connected")
@@ -227,8 +240,10 @@ class FTPClient:
         if any(char in value for char in ("\r", "\n", "\x00")):
             raise ValueError(f"{label} contains unsupported control characters")
 
+    # 职责说明：读取远程目录，优先使用结构化列表并在需要时回退。
     def list_directory(self, path: str, progress_callback=None) -> list[dict]:
         """Change to path and return normalized MLSD or supported LIST entries."""
+        # 职责说明：内部辅助函数：封装 report 相关处理，供本模块其他流程调用。
         def report(value):
             if progress_callback is not None:
                 progress_callback(value)
@@ -307,6 +322,7 @@ class FTPClient:
                 ) from list_error
             raise
 
+    # 职责说明：在目标文件暂时被 Windows 占用时有限重试原子替换。
     def _replace_with_retry(
         self, temporary_path: str, destination: str,
         cancel_event: threading.Event | None = None,
@@ -342,6 +358,7 @@ class FTPClient:
                 else:
                     time.sleep(delay)
 
+    # 职责说明：将远程文件分块写入临时文件，校验后再提交到目标路径。
     def download_file(
         self, remote_directory: str, filename: str, destination: str,
         progress_callback=None, total_size_hint=None,
@@ -427,6 +444,7 @@ class FTPClient:
             # Keep the exclusive mkstemp handle open; closing and reopening by
             # path creates a race with scanners and other processes on Windows.
             with os.fdopen(fd, "wb") as output:
+                # 职责说明：内部辅助函数：封装 write block 相关处理，供本模块其他流程调用。
                 def write_block(block):
                     nonlocal transferred
                     # Wait without touching Tk or the FTP control socket. The worker

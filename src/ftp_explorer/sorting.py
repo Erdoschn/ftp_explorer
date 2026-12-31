@@ -1,5 +1,7 @@
 """Sorting helpers for remote directory listings."""
 
+# 模块职责：排序工具：把服务器返回的文件元数据转换为可比较值，并按用户选择的列和方向排序。
+
 from __future__ import annotations
 
 import re
@@ -7,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Iterable
 
 
+# 职责说明：将服务器时间文本转换为可排序的时间值。
 def parse_modified(value: object) -> float | None:
     """Return a sortable timestamp, or None when the server date is unknown.
 
@@ -46,6 +49,7 @@ def parse_modified(value: object) -> float | None:
         return None
 
 
+# 职责说明：把文件大小文本转换为可比较的数值。
 def parse_size(value: object) -> float | None:
     """Parse a byte count or a human-readable size; return None if unavailable."""
     if value is None or str(value).strip() == "":
@@ -64,6 +68,7 @@ def parse_size(value: object) -> float | None:
     return amount * (1024 ** power)
 
 
+# 职责说明：按指定字段和方向对目录条目排序。
 def sort_entries_by(entries: Iterable[dict], column: str, ascending: bool = True) -> list[dict]:
     """Sort by a visible file-list column; unavailable values always stay last."""
     if column not in {"name", "type", "size", "modified"}:
@@ -88,6 +93,7 @@ def sort_entries_by(entries: Iterable[dict], column: str, ascending: bool = True
     return [row[2] for row in known] + [row[1] for row in unknown]
 
 
+# 职责说明：提供默认排序入口并复用统一排序实现。
 def sort_entries(entries: Iterable[dict], newest_first: bool = True) -> list[dict]:
     """Backward-compatible Modified-column sorting helper."""
     return sort_entries_by(entries, "modified", ascending=not newest_first)
