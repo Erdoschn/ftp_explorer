@@ -166,7 +166,7 @@ jobs:
             throw "Could not determine the application version."
           }
           $installer = "dist/FTPExplorer-Setup-$($Matches[1]).exe"
-          $installDir = Join-Path $env:RUNNER_TEMP "FTP Explorer Install Test"
+          $installDir = Join-Path $env:RUNNER_TEMP "FTPExplorerInstallTest"
           $process = Start-Process -FilePath $installer -ArgumentList @(
             "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir"
           ) -PassThru -Wait
