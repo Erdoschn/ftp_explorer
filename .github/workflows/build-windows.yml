@@ -138,19 +138,74 @@ jobs:
           if ($process.ExitCode -ne 0) {
             throw "Final windowed executable failed its fresh-instance relaunch self-test (exit code $($process.ExitCode))."
           }
-      - name: Verify standalone executable
+      - name: Install Inno Setup
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist/FTPExplorer.exe")) { throw "Standalone executable was not created" }
-          $item = Get-Item "dist/FTPExplorer.exe"
-          $hash = Get-FileHash "dist/FTPExplorer.exe" -Algorithm SHA256
-          Write-Host "$($item.Name) $($item.Length) bytes SHA256=$($hash.Hash)"
+          choco install innosetup --yes --no-progress
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
+      - name: Build standard installer
+        shell: pwsh
+        run: |
+          $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
+          if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
+            throw "Could not determine the application version."
+          }
+          $version = $Matches[1]
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          & $iscc "/DAppVersion=$version" "installer/FTPExplorer.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
+          $installer = "dist/FTPExplorer-Setup-$version.exe"
+          if (-not (Test-Path $installer)) { throw "Installer output was not created: $installer" }
+          Write-Host "Created $installer"
+      - name: Test installer and uninstaller
+        shell: pwsh
+        run: |
+          $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
+          if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
+            throw "Could not determine the application version."
+          }
+          $installer = "dist/FTPExplorer-Setup-$($Matches[1]).exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "FTP Explorer Install Test"
+          $process = Start-Process -FilePath $installer -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir"
+          ) -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Silent installation failed: $($process.ExitCode)" }
+          $installedExe = Join-Path $installDir "FTPExplorer.exe"
+          if (-not (Test-Path $installedExe)) { throw "Installed application executable is missing." }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          if (-not (Test-Path $uninstaller)) { throw "Uninstaller was not created." }
+          $process = Start-Process -FilePath $uninstaller -ArgumentList @(
+            "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          ) -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Silent uninstallation failed: $($process.ExitCode)" }
+          if (Test-Path $installedExe) { throw "Application executable remains after uninstall." }
+      - name: Verify release files and generate checksums
+        shell: pwsh
+        run: |
+          $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
+          if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
+            throw "Could not determine the application version."
+          }
+          $files = @(
+            "dist/FTPExplorer.exe",
+            "dist/FTPExplorer-Setup-$($Matches[1]).exe"
+          )
+          foreach ($file in $files) {
+            if (-not (Test-Path $file)) { throw "Release file missing: $file" }
+            $item = Get-Item $file
+            $hash = Get-FileHash $file -Algorithm SHA256
+            Write-Host "$($item.Name) $($item.Length) bytes SHA256=$($hash.Hash)"
+            "$($hash.Hash.ToLower())  $($item.Name)" | Add-Content "dist/SHA256SUMS.txt"
+          }
       - name: Upload build artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: FTPExplorer-Windows
           path: |
             dist/FTPExplorer.exe
+            dist/FTPExplorer-Setup-*.exe
+            dist/SHA256SUMS.txt
           if-no-files-found: error
       - name: Publish the versioned GitHub Release
         if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
@@ -171,9 +226,9 @@ jobs:
 
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "dist/FTPExplorer.exe" --clobber
+            gh release upload $tag "dist/FTPExplorer.exe" "dist/FTPExplorer-Setup-*.exe" "dist/SHA256SUMS.txt" --clobber
           } else {
-            gh release create $tag "dist/FTPExplorer.exe" --target "$env:GITHUB_SHA" --title $tag --generate-notes
+            gh release create $tag "dist/FTPExplorer.exe" "dist/FTPExplorer-Setup-*.exe" "dist/SHA256SUMS.txt" --target "$env:GITHUB_SHA" --title $tag --generate-notes
             if ($LASTEXITCODE -ne 0) {
               gh release view $tag *> $null
               if ($LASTEXITCODE -eq 0) {
