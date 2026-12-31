@@ -149,17 +149,17 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --yes --no-progress
-          $iscc = "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler was not installed." }
       - name: Build standard installer
         shell: pwsh
         run: |
           $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
-          if ($source -notmatch '__version__\\s*=\\s*"([0-9]+\\.[0-9]+\\.[0-9]+)"') {
+          if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
             throw "Could not determine the application version."
           }
           $version = $Matches[1]
-          $iscc = "C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe"
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           & $iscc "/DAppVersion=$version" "installer/FTPExplorer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed." }
           $installer = "dist/FTPExplorer-Setup-$version.exe"
@@ -167,7 +167,7 @@ jobs:
       - name: Test installer and uninstaller
         shell: pwsh
         run: |
-          $version = (Get-Content "src/ftp_explorer/__init__.py" -Raw | Select-String '__version__\\s*=\\s*"([0-9]+\\.[0-9]+\\.[0-9]+)"').Matches.Groups[1].Value
+          $version = (Get-Content "src/ftp_explorer/__init__.py" -Raw | Select-String '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"').Matches.Groups[1].Value
           if (-not $version) { throw "Could not determine the application version." }
           $installer = "dist/FTPExplorer-Setup-$version.exe"
           $installDir = Join-Path $env:RUNNER_TEMP "FTPExplorerInstallTest"
@@ -188,7 +188,7 @@ jobs:
         shell: pwsh
         run: |
           $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
-          if ($source -notmatch '__version__\\s*=\\s*"([0-9]+\\.[0-9]+\\.[0-9]+)"') {
+          if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
             throw "Could not determine the application version."
           }
           $files = @("dist/FTPExplorer.exe", "dist/FTPExplorer-Setup-$($Matches[1]).exe")
@@ -215,7 +215,7 @@ jobs:
         run: |
           if ($env:GITHUB_REF -eq "refs/heads/main") {
             $source = Get-Content "src/ftp_explorer/__init__.py" -Raw
-            if ($source -notmatch '__version__\\s*=\\s*"([0-9]+\\.[0-9]+\\.[0-9]+)"') {
+            if ($source -notmatch '__version__\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') {
               throw "Could not determine the application version."
             }
             $version = $Matches[1]
