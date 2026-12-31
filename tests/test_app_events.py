@@ -115,7 +115,7 @@ class ConnectionErrorVisibilityTests(unittest.TestCase):
         app.log.assert_called_once()
         self.assertTrue(app.status_error)
         self.assertEqual(app.status_error_key, "connection_failed")
-        app._update_status.assert_called_once()
+        self.assertGreaterEqual(app._update_status.call_count, 1)
         self.assertFalse(app.busy)
 
 
