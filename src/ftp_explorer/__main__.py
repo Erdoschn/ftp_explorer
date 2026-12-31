@@ -1,6 +1,5 @@
 """Run FTP Explorer with ``python -m ftp_explorer``."""
 
-import os
 import sys
 import tkinter as tk
 from pathlib import Path
